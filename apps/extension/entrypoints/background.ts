@@ -45,18 +45,84 @@ async function syncStatusToAts(session: ActivePostingSession): Promise<void> {
   }
 }
 
-async function sendTabMessageWithRetry(tabId: number, payload: unknown, attempts = 3): Promise<void> {
+async function sendTabMessageWithRetry<T = unknown>(
+  tabId: number,
+  payload: unknown,
+  attempts = 3
+): Promise<T> {
   let lastErr: unknown;
   for (let i = 0; i < attempts; i++) {
     try {
-      await chrome.tabs.sendMessage(tabId, payload);
-      return;
+      return (await chrome.tabs.sendMessage(tabId, payload)) as T;
     } catch (err) {
       lastErr = err;
       await new Promise((r) => setTimeout(r, 250 * (i + 1)));
     }
   }
   throw lastErr instanceof Error ? lastErr : new Error('Could not reach job board content script.');
+}
+
+function waitForTabComplete(tabId: number, timeoutMs = 8000): Promise<void> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      chrome.tabs.onUpdated.removeListener(onUpdated);
+      clearTimeout(timer);
+      resolve();
+    };
+    const onUpdated = (updatedId: number, info: chrome.tabs.TabChangeInfo) => {
+      if (updatedId === tabId && info.status === 'complete') {
+        finish();
+      }
+    };
+    const timer = setTimeout(finish, timeoutMs);
+    chrome.tabs.onUpdated.addListener(onUpdated);
+    void chrome.tabs.get(tabId).then((tab) => {
+      if (tab.status === 'complete') {
+        finish();
+      }
+    }).catch(finish);
+  });
+}
+
+async function inspectBoardTabSession(
+  tabId: number,
+  requestId: string,
+  adapter: { boardId?: string; allowedOrigins?: string[]; loginDetection?: { loginUrlPatterns?: string[] } }
+): Promise<'authenticated' | 'unauthenticated' | 'unknown'> {
+  try {
+    const res = await sendTabMessageWithRetry<{ loginState?: 'authenticated' | 'unauthenticated' | 'unknown' }>(
+      tabId,
+      { type: 'EXT_CHECK_BOARD_STATE', runId: requestId, adapter },
+      3
+    );
+    if (res?.loginState) {
+      return res.loginState;
+    }
+  } catch {
+    // Fallback to tab URL inspection when redirected to external SSO / login origin
+  }
+
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    const currentUrl = (tab.url || '').toLowerCase();
+    const loginPatterns = adapter.loginDetection?.loginUrlPatterns ?? ['/login', '/signin', '/auth'];
+    if (loginPatterns.some((pattern) => currentUrl.includes(pattern.toLowerCase()))) {
+      return 'unauthenticated';
+    }
+    if (
+      currentUrl.includes('accounts.google.') ||
+      currentUrl.includes('/uas/login') ||
+      currentUrl.includes('nlogin')
+    ) {
+      return 'unauthenticated';
+    }
+  } catch {
+    // Ignore tab read failures
+  }
+  return 'unknown';
 }
 
 async function runFillOnTab(session: ActivePostingSession, tabId: number): Promise<void> {
@@ -194,18 +260,54 @@ export default defineBackground(() => {
 
     if (msg.type === 'ATS_CHECK_BOARD_SESSION') {
       const adapter = (await fetchBoardAdapter(msg.atsBaseUrl, msg.boardId)) as {
+        boardId?: string;
         postUrl?: string;
+        allowedOrigins?: string[];
+        loginDetection?: { loginUrlPatterns?: string[] };
       };
       const targetUrl = adapter.postUrl?.startsWith('/')
         ? `${new URL(msg.atsBaseUrl).origin}${adapter.postUrl}`
         : adapter.postUrl || '';
-      if (targetUrl) {
-        if (!isSafeNavigationUrl(targetUrl, msg.atsBaseUrl)) {
-          return { ok: false, error: 'Blocked unsafe target board URL.' };
-        }
-        await chrome.tabs.create({ url: targetUrl, active: true });
+      if (!targetUrl || !isSafeNavigationUrl(targetUrl, msg.atsBaseUrl)) {
+        return { ok: false, error: 'Blocked unsafe target board URL.' };
       }
-      return { ok: true, boardId: msg.boardId, openedUrl: targetUrl };
+
+      const targetOrigin = new URL(targetUrl).origin;
+      const candidateOrigins = new Set<string>([targetOrigin, ...(adapter.allowedOrigins ?? [])]);
+      const allTabs = await chrome.tabs.query({});
+      const existingTab = allTabs.find((t) => {
+        if (!t.url) return false;
+        try {
+          return candidateOrigins.has(new URL(t.url).origin);
+        } catch {
+          return false;
+        }
+      });
+
+      let tabId = existingTab?.id;
+      let tabOpened = false;
+      if (tabId === undefined) {
+        const createdTab = await chrome.tabs.create({ url: targetUrl, active: true });
+        tabId = createdTab.id;
+        tabOpened = true;
+      }
+
+      let loginState: 'authenticated' | 'unauthenticated' | 'unknown' = 'unknown';
+      if (tabId !== undefined) {
+        await waitForTabComplete(tabId, 8000);
+        loginState = await inspectBoardTabSession(tabId, msg.requestId, adapter);
+        if (loginState !== 'authenticated') {
+          await chrome.tabs.update(tabId, { active: true }).catch(() => undefined);
+        }
+      }
+
+      return {
+        ok: true,
+        boardId: msg.boardId,
+        loginState,
+        openedUrl: targetUrl,
+        tabOpened,
+      };
     }
 
     if (msg.type === 'ATS_RESUME_AFTER_LOGIN') {

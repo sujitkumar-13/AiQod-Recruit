@@ -269,6 +269,73 @@ export class ExtensionBridgeService {
     });
   }
 
+  async verifyBoardSessionWithExtension(
+    atsBaseUrl: string,
+    boardId: string
+  ): Promise<{
+    ok: boolean;
+    loginState?: 'authenticated' | 'unauthenticated' | 'unknown';
+    openedUrl?: string;
+    tabOpened?: boolean;
+    error?: string;
+  }> {
+    return new Promise((resolve) => {
+      const requestId = `check-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      let settled = false;
+
+      const onMessage = (event: MessageEvent) => {
+        if (event.origin !== window.location.origin) return;
+        const data = event.data as {
+          source?: string;
+          requestId?: string;
+          response?: {
+            ok?: boolean;
+            loginState?: 'authenticated' | 'unauthenticated' | 'unknown';
+            openedUrl?: string;
+            tabOpened?: boolean;
+            error?: string;
+          };
+        } | null;
+        if (data?.source === 'TALONBRIDGE_EXTENSION' && data.requestId === requestId) {
+          settled = true;
+          window.removeEventListener('message', onMessage);
+          resolve({
+            ok: Boolean(data.response?.ok),
+            loginState: data.response?.loginState,
+            openedUrl: data.response?.openedUrl,
+            tabOpened: data.response?.tabOpened,
+            error: data.response?.error,
+          });
+        }
+      };
+
+      window.addEventListener('message', onMessage);
+      window.postMessage(
+        {
+          source: 'TALONBRIDGE_ATS',
+          type: 'ATS_CHECK_BOARD_SESSION',
+          payload: {
+            type: 'ATS_CHECK_BOARD_SESSION',
+            requestId,
+            atsBaseUrl,
+            boardId,
+          },
+        },
+        window.location.origin
+      );
+
+      setTimeout(() => {
+        if (!settled) {
+          window.removeEventListener('message', onMessage);
+          resolve({
+            ok: false,
+            error: 'Timed out verifying board session via Chrome Extension.',
+          });
+        }
+      }, 12000);
+    });
+  }
+
   stopSandboxCoordinator(): void {
     this.coordinator.stop();
   }

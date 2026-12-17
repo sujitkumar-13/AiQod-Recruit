@@ -43,7 +43,7 @@ export interface TelemetryAlertSummary {
           </p>
         </div>
 
-        <div class="flex gap-2 text-xs font-semibold">
+        <div class="flex flex-wrap gap-2 text-xs font-semibold">
           <button
             type="button"
             (click)="activeTab.set('connections')"
@@ -70,6 +70,18 @@ export interface TelemetryAlertSummary {
       </div>
 
       @if (activeTab() === 'connections') {
+        @if (verificationNotice; as notice) {
+          <div
+            [class]="
+              notice.kind === 'success'
+                ? 'rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-900'
+                : 'rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900'
+            "
+          >
+            {{ notice.message }}
+          </div>
+        }
+
         <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
           @for (adapter of enabledAdapters(); track adapter.boardId) {
             <div class="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
@@ -119,10 +131,11 @@ export interface TelemetryAlertSummary {
                 } @else {
                   <button
                     type="button"
-                    (click)="toggleSession.emit({ boardId: adapter.boardId, isAuthenticated: true })"
-                    class="rounded-lg bg-[#3B5BDB] px-3 py-1.5 font-semibold text-white hover:bg-[#3451C6]"
+                    [disabled]="verifyingBoardId === adapter.boardId"
+                    (click)="verifySession.emit(adapter.boardId)"
+                    class="rounded-lg bg-[#3B5BDB] px-3 py-1.5 font-semibold text-white hover:bg-[#3451C6] disabled:cursor-not-allowed disabled:opacity-60"
                   >
-                    Mark Signed In
+                    {{ verifyingBoardId === adapter.boardId ? 'Verifying...' : 'Verify Session' }}
                   </button>
                 }
               </div>
@@ -251,8 +264,11 @@ export class AdapterRegistryComponent {
   @Input() adapters: BoardAdapterConfig[] = [];
   @Input() sessions: Record<string, BoardSessionStatus> = {};
   @Input() telemetryAlerts: TelemetryAlertSummary[] = [];
+  @Input() verifyingBoardId: string | null = null;
+  @Input() verificationNotice: { kind: 'success' | 'warning'; message: string } | null = null;
 
   @Output() connectOnBoard = new EventEmitter<string>();
+  @Output() verifySession = new EventEmitter<string>();
   @Output() toggleSession = new EventEmitter<{ boardId: string; isAuthenticated: boolean }>();
   @Output() saveAdapterConfig = new EventEmitter<{
     boardId: string;

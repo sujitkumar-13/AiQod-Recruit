@@ -441,6 +441,18 @@ export default defineContentScript({
         return true;
       }
 
+      if (message.type === 'EXT_CHECK_BOARD_STATE') {
+        const adapter = message.adapter as BoardAdapterConfig;
+        const loginState = detectLoginState(document, window.location.href, adapter);
+        sendResponse({
+          ok: true,
+          boardId: adapter.boardId,
+          loginState,
+          currentUrl: window.location.href,
+        });
+        return true;
+      }
+
       if (message.type === 'EXT_EXECUTE_FILL') {
         void (async () => {
           const adapter = message.adapter as BoardAdapterConfig;

@@ -40,6 +40,8 @@ function createMemorySessionStorage(): SessionStorageAdapter {
 
 describe('Extension Messaging Validation & MV3 Service Worker Recovery', () => {
   it('accepts trusted ATS origins and rejects untrusted origins including arbitrary run.app hosts', () => {
+    expect(isTrustedAtsOrigin('http://localhost:4200')).toBe(true);
+    expect(isTrustedAtsOrigin('http://localhost:8000')).toBe(true);
     expect(isTrustedAtsOrigin('http://localhost:3000')).toBe(true);
     expect(isTrustedAtsOrigin('http://127.0.0.1:3000')).toBe(true);
     expect(

@@ -338,7 +338,10 @@ const SIDEBAR_STORAGE_KEY = 'aiqod_sidebar_collapsed';
                   [adapters]="adapters()"
                   [sessions]="sessions()"
                   [telemetryAlerts]="telemetryAlerts()"
+                  [verifyingBoardId]="verifyingBoardId()"
+                  [verificationNotice]="verificationNotice()"
                   (connectOnBoard)="openBoardPortalUrl($event)"
+                  (verifySession)="handleVerifyBoardSession($event)"
                   (toggleSession)="handleToggleSession($event)"
                   (saveAdapterConfig)="handleSaveAdapterConfig($event)"
                 />
@@ -411,6 +414,8 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly candidates = signal<CandidateRecord[]>([]);
   readonly emailImports = signal<EmailImportLog[]>([]);
   readonly telemetryAlerts = signal<TelemetryAlertSummary[]>([]);
+  readonly verifyingBoardId = signal<string | null>(null);
+  readonly verificationNotice = signal<{ kind: 'success' | 'warning'; message: string } | null>(null);
   readonly loading = signal(false);
   readonly toastMessage = signal<string | null>(null);
 
@@ -652,6 +657,52 @@ export class AppComponent implements OnInit, OnDestroy {
       this.toastMessage.set(`Updated ${updated.shortName} adapter v${updated.version} in MongoDB.`);
     } catch (err) {
       this.toastMessage.set(err instanceof Error ? err.message : 'Unable to save adapter config.');
+    }
+  }
+
+  async handleVerifyBoardSession(boardId: string): Promise<void> {
+    const adapter = this.adapters().find((a) => a.boardId === boardId);
+    const label = adapter?.displayName || boardId;
+    this.verifyingBoardId.set(boardId);
+    this.verificationNotice.set(null);
+
+    try {
+      let extReady = this.extensionDetected();
+      if (!extReady) {
+        extReady = await this.bridge.detectChromeExtension();
+        this.extensionDetected.set(extReady);
+      }
+
+      if (!extReady) {
+        this.verificationNotice.set({
+          kind: 'warning',
+          message: `Chrome Extension is required to verify your live ${label} login. Load/enable the extension and click Check Extension.`,
+        });
+        return;
+      }
+
+      const result = await this.bridge.verifyBoardSessionWithExtension(
+        window.location.origin,
+        boardId
+      );
+
+      if (result.ok && result.loginState === 'authenticated') {
+        await this.handleToggleSession({ boardId, isAuthenticated: true });
+        this.verificationNotice.set({
+          kind: 'success',
+          message: `Verified active login on ${label}. Session is now Connected.`,
+        });
+      } else {
+        await this.handleToggleSession({ boardId, isAuthenticated: false });
+        this.verificationNotice.set({
+          kind: 'warning',
+          message: result.error
+            ? `${label} check failed: ${result.error}`
+            : `Not signed in on ${label} yet. Complete sign-in in the opened browser tab, then click Verify Session again.`,
+        });
+      }
+    } finally {
+      this.verifyingBoardId.set(null);
     }
   }
 

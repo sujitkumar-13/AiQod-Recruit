@@ -258,10 +258,20 @@ export class PostToBoardsModalComponent implements OnChanges {
   ngOnChanges(): void {
     if (!this.isOpen || !this.job) return;
     this.launchError.set(null);
-    if (this.preselectedBoardId && this.enabledAdapters().some((a) => a.boardId === this.preselectedBoardId)) {
+    const enabled = this.enabledAdapters();
+    if (this.preselectedBoardId && enabled.some((a) => a.boardId === this.preselectedBoardId)) {
       this.selectedBoardIds.set([this.preselectedBoardId]);
-    } else if (this.selectedBoardIds().length === 0 && this.enabledAdapters().length > 0) {
-      this.selectedBoardIds.set([this.enabledAdapters()[0].boardId]);
+    } else {
+      const validSelection = this.selectedBoardIds().filter((id) =>
+        enabled.some((a) => a.boardId === id)
+      );
+      if (validSelection.length > 0) {
+        this.selectedBoardIds.set(validSelection);
+      } else if (enabled.length > 0) {
+        this.selectedBoardIds.set([enabled[0].boardId]);
+      } else {
+        this.selectedBoardIds.set([]);
+      }
     }
     void this.loadPreviews();
   }
