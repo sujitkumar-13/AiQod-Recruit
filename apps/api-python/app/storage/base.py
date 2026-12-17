@@ -4,6 +4,7 @@ from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional
 
 from ..models.schemas import (
+    BoardAdapterConfig,
     BoardSessionStatus,
     CandidateRecord,
     CandidateResumeMeta,
@@ -42,6 +43,15 @@ class AtsStore(ABC):
 
     @abstractmethod
     async def delete_job(self, job_id: str, *, tenant_id: str) -> bool: ...
+
+    @abstractmethod
+    async def list_adapters(self) -> List[BoardAdapterConfig]: ...
+
+    @abstractmethod
+    async def get_adapter(self, board_id: str) -> Optional[BoardAdapterConfig]: ...
+
+    @abstractmethod
+    async def upsert_adapter(self, adapter: BoardAdapterConfig) -> BoardAdapterConfig: ...
 
     @abstractmethod
     async def list_board_sessions(self, *, tenant_id: str) -> Dict[str, BoardSessionStatus]: ...

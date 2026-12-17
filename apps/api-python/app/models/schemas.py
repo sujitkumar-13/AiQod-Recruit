@@ -370,6 +370,7 @@ class ParsedApplicationEmail(CamelModel):
 
 class AtsDatabaseState(CamelModel):
     users: List[UserAccount] = Field(default_factory=list)
+    adapters: Dict[str, BoardAdapterConfig] = Field(default_factory=dict)
     jobs: List[JobRequisition] = Field(default_factory=list)
     posting_runs: List[PostingRun] = Field(default_factory=list)
     telemetry: List[FillTelemetryEvent] = Field(default_factory=list)

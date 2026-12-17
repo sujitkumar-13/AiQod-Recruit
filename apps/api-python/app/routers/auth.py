@@ -5,7 +5,6 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from ..core.adapters import get_board_adapter
 from ..core.duplicate import normalize_email
 from ..core.payload_mapper import build_board_payload, sanitize_text
 from ..core.security import (
@@ -166,7 +165,7 @@ def create_auth_router(store: AtsStore) -> APIRouter:
         if not job:
             raise HTTPException(status_code=404, detail="Job requisition not found.")
 
-        adapter = get_board_adapter(board_id)
+        adapter = await store.get_adapter(board_id)
         if not adapter:
             raise HTTPException(status_code=404, detail="Board adapter not found.")
         if not adapter.enabled:

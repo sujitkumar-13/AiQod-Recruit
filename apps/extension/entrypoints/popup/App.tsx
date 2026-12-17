@@ -12,7 +12,7 @@ export default function PopupApp() {
       const [current, lastUrl] = await Promise.all([loadActiveSession(), loadLastAtsBaseUrl()]);
       setSession(current);
 
-      const baseUrl = current?.atsBaseUrl || lastUrl || 'http://localhost:3000';
+      const baseUrl = current?.atsBaseUrl || lastUrl || 'http://localhost:8000';
       const health = await fetch(`${baseUrl}/api/health`);
       setAtsReachable(health.ok);
     } catch {

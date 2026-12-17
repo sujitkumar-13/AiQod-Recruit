@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import hmac
+import os
+import re
 from typing import Any, Dict, List, Literal, Optional, Tuple
 import uuid
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -418,6 +421,33 @@ def create_candidates_router(store: AtsStore) -> APIRouter:
         user: UserSessionClaims = Depends(require_user_bearer),
     ):
         body = await request.json()
+        return await _process_inbound_email_payload(body, tenant_id=user.tenant_id)
+
+    @router.post("/api/webhooks/inbound-email")
+    async def inbound_email_webhook(request: Request):
+        expected_secret = os.getenv("INBOUND_WEBHOOK_SECRET", "").strip()
+        if expected_secret:
+            provided = request.headers.get("x-webhook-secret", "").strip()
+            if not provided or not hmac.compare_digest(provided, expected_secret):
+                raise HTTPException(status_code=401, detail="Invalid inbound email webhook secret.")
+
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise HTTPException(status_code=400, detail="Request body must be a JSON object.")
+
+        tenant_id = body.get("tenantId")
+        if not isinstance(tenant_id, str) or not tenant_id.strip():
+            recipient = str(body.get("to") or body.get("recipient") or "")
+            match = re.search(r"apply\+([a-z0-9-]+)@", recipient, re.IGNORECASE)
+            tenant_id = match.group(1) if match else ""
+        if not tenant_id:
+            raise HTTPException(
+                status_code=400,
+                detail="Unable to resolve tenantId from webhook payload or recipient address.",
+            )
+        return await _process_inbound_email_payload(body, tenant_id=tenant_id.strip())
+
+    async def _process_inbound_email_payload(body: Any, *, tenant_id: str) -> JSONResponse:
         if not isinstance(body, dict):
             raise HTTPException(status_code=400, detail="Request body must be a JSON object.")
 
@@ -427,7 +457,7 @@ def create_candidates_router(store: AtsStore) -> APIRouter:
                 detail="Email credentials cannot be submitted to inbound parser.",
             )
 
-        jobs = await store.list_jobs(tenant_id=user.tenant_id)
+        jobs = await store.list_jobs(tenant_id=tenant_id)
         raw_att = body.get("attachment")
         attachment_obj = (
             ResumeUploadPayload(
@@ -456,7 +486,7 @@ def create_candidates_router(store: AtsStore) -> APIRouter:
             else parsed.matched_job_id
         )
         job = (
-            await store.get_job(target_job_id, tenant_id=user.tenant_id)
+            await store.get_job(target_job_id, tenant_id=tenant_id)
             if target_job_id
             else None
         )
@@ -465,7 +495,7 @@ def create_candidates_router(store: AtsStore) -> APIRouter:
         if not job:
             log = EmailImportLog(
                 id=f"eml-{uuid.uuid4().hex[:8]}",
-                tenant_id=user.tenant_id,
+                tenant_id=tenant_id,
                 sender_email=parsed.sender_email,
                 subject=parsed.subject,
                 matched_job_id=None,
@@ -496,7 +526,7 @@ def create_candidates_router(store: AtsStore) -> APIRouter:
         if len(candidate_name) < 2:
             log = EmailImportLog(
                 id=f"eml-{uuid.uuid4().hex[:8]}",
-                tenant_id=user.tenant_id,
+                tenant_id=tenant_id,
                 sender_email=parsed.sender_email,
                 subject=parsed.subject,
                 matched_job_id=job.id,
@@ -534,7 +564,7 @@ def create_candidates_router(store: AtsStore) -> APIRouter:
         )
 
         ok, status_code, data = await _save_candidate_with_duplicate_resolution(
-            tenant_id=user.tenant_id,
+            tenant_id=tenant_id,
             full_name=candidate_name,
             email=normalize_email(parsed.email),
             phone=sanitize_text(parsed.phone) if parsed.phone else None,
@@ -558,7 +588,7 @@ def create_candidates_router(store: AtsStore) -> APIRouter:
             first_cand_id = matches[0].get("candidateId") if matches else None
             log = EmailImportLog(
                 id=f"eml-{uuid.uuid4().hex[:8]}",
-                tenant_id=user.tenant_id,
+                tenant_id=tenant_id,
                 sender_email=parsed.sender_email,
                 subject=parsed.subject,
                 matched_job_id=job.id,
@@ -585,7 +615,7 @@ def create_candidates_router(store: AtsStore) -> APIRouter:
         action: Literal["created", "updated"] = data["action"]
         log = EmailImportLog(
             id=f"eml-{uuid.uuid4().hex[:8]}",
-            tenant_id=user.tenant_id,
+            tenant_id=tenant_id,
             sender_email=parsed.sender_email,
             subject=parsed.subject,
             matched_job_id=job.id,

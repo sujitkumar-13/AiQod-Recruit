@@ -1,11 +1,10 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Any, Dict, Optional
 import uuid
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
-from ..core.adapters import get_board_adapter
 from ..core.payload_mapper import sanitize_text
 from ..core.security import (
     ExtensionTokenClaims,
@@ -79,7 +78,7 @@ def create_posting_router(store: AtsStore) -> APIRouter:
                 )
 
         job = await store.get_job(job_id, tenant_id=claims.tenant_id)
-        adapter = get_board_adapter(str(board_id))
+        adapter = await store.get_adapter(str(board_id))
         if not job or not adapter:
             raise HTTPException(status_code=404, detail="Job or board adapter not found.")
 
@@ -209,5 +208,42 @@ def create_posting_router(store: AtsStore) -> APIRouter:
     async def list_telemetry(user: UserSessionClaims = Depends(require_user_bearer)):
         events = await store.list_telemetry(tenant_id=user.tenant_id)
         return {"events": [to_api_dict(e) for e in events]}
+
+    @router.get("/api/telemetry/alerts")
+    async def list_telemetry_alerts(user: UserSessionClaims = Depends(require_user_bearer)):
+        events = await store.list_telemetry(tenant_id=user.tenant_id)
+        grouped: Dict[str, Dict[str, Any]] = {}
+        for ev in events:
+            bucket = grouped.setdefault(
+                ev.board_id,
+                {
+                    "boardId": ev.board_id,
+                    "adapterVersion": ev.adapter_version,
+                    "runs": 0,
+                    "totalFields": 0,
+                    "filledFields": 0,
+                    "failedEvents": 0,
+                },
+            )
+            bucket["runs"] += 1
+            bucket["totalFields"] += ev.total_fields
+            bucket["filledFields"] += ev.filled_count
+            if ev.failed_fields:
+                bucket["failedEvents"] += 1
+
+        alerts = []
+        for board_id, stats in grouped.items():
+            total = max(1, stats["totalFields"])
+            failure_rate = round((total - stats["filledFields"]) / total, 3)
+            alerts.append(
+                {
+                    "boardId": board_id,
+                    "adapterVersion": stats["adapterVersion"],
+                    "runs": stats["runs"],
+                    "failureRate": failure_rate,
+                    "needsAttention": failure_rate >= 0.2,
+                }
+            )
+        return {"alerts": alerts}
 
     return router

@@ -238,12 +238,55 @@ function fillRichTextField(doc: Document, element: HTMLElement, htmlValue: strin
   return true;
 }
 
+function byLabel(doc: Document, labelText: string): Element | null {
+  const needle = labelText.trim().toLowerCase();
+  if (!needle) return null;
+  const labels = Array.from(doc.querySelectorAll('label'));
+  const matched = labels.find((lab) => lab.textContent?.trim().toLowerCase().includes(needle));
+  if (!matched) return null;
+  if (matched.htmlFor) {
+    const byFor = doc.getElementById(matched.htmlFor);
+    if (byFor) return byFor;
+  }
+  return (
+    matched.querySelector('input,textarea,select,[contenteditable]') ??
+    matched.parentElement?.querySelector('input,textarea,select,[contenteditable]') ??
+    null
+  );
+}
+
+function resolveControlElement(doc: Document, rule: FieldMappingRule): Element | null {
+  if (rule.selector.startsWith('label:')) {
+    const viaLabel = byLabel(doc, rule.selector.slice('label:'.length));
+    if (viaLabel) return viaLabel;
+  }
+  const direct = doc.querySelector(rule.selector);
+  if (direct) return direct;
+  return byLabel(doc, rule.boardFieldLabel);
+}
+
+function highlightPostControl(doc: Document): void {
+  const buttons = Array.from(doc.querySelectorAll('button,input[type="submit"]'));
+  const submitBtn = buttons.find((el) => isProtectedSubmitControl(el));
+  if (!submitBtn) return;
+  const win = doc.defaultView;
+  const HTMLEl = win?.HTMLElement ?? HTMLElement;
+  if (submitBtn instanceof HTMLEl) {
+    submitBtn.style.outline = '3px solid #3b5bdb';
+    submitBtn.style.outlineOffset = '3px';
+    submitBtn.setAttribute('data-ats-ready-to-post', 'true');
+    if (typeof submitBtn.scrollIntoView === 'function') {
+      submitBtn.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }
+}
+
 async function applyRuleToDom(
   doc: Document,
   rule: FieldMappingRule,
   value: string
 ): Promise<{ ok: boolean; reason?: string }> {
-  const target = doc.querySelector(rule.selector);
+  const target = resolveControlElement(doc, rule);
   if (!target) {
     return { ok: false, reason: `Field control (${rule.selector}) was not found on the page.` };
   }
@@ -329,6 +372,8 @@ export async function fillFormWithAdapter(
       });
     }
   }
+
+  highlightPostControl(doc);
 
   return {
     filledFields,

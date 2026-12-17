@@ -18,7 +18,7 @@ import {
   type ActiveRunContext,
   type ExtensionConnectionMode,
 } from './core/services/extension-bridge.service';
-import { AdapterRegistryComponent } from './features/adapters/adapter-registry.component';
+import { AdapterRegistryComponent, type TelemetryAlertSummary } from './features/adapters/adapter-registry.component';
 import { AuthComponent } from './features/auth/auth.component';
 import { CandidateCapturePreviewModalComponent } from './features/candidates/candidate-capture-preview-modal.component';
 import { CandidatesPipelineComponent } from './features/candidates/candidates-pipeline.component';
@@ -337,8 +337,10 @@ const SIDEBAR_STORAGE_KEY = 'aiqod_sidebar_collapsed';
                 <app-adapter-registry
                   [adapters]="adapters()"
                   [sessions]="sessions()"
+                  [telemetryAlerts]="telemetryAlerts()"
                   (connectOnBoard)="openBoardPortalUrl($event)"
                   (toggleSession)="handleToggleSession($event)"
+                  (saveAdapterConfig)="handleSaveAdapterConfig($event)"
                 />
               }
             }
@@ -408,6 +410,7 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly runs = signal<PostingRun[]>([]);
   readonly candidates = signal<CandidateRecord[]>([]);
   readonly emailImports = signal<EmailImportLog[]>([]);
+  readonly telemetryAlerts = signal<TelemetryAlertSummary[]>([]);
   readonly loading = signal(false);
   readonly toastMessage = signal<string | null>(null);
 
@@ -529,13 +532,14 @@ export class AppComponent implements OnInit, OnDestroy {
     if (!this.currentUser()) return;
     this.loading.set(true);
     try {
-      const [jobs, adapters, sessions, runs, candidates, emailImports] = await Promise.all([
+      const [jobs, adapters, sessions, runs, candidates, emailImports, telemetryAlerts] = await Promise.all([
         this.atsApi.fetchJobs(),
         this.atsApi.fetchAdapters(),
         this.atsApi.fetchBoardSessions(),
         this.atsApi.fetchPostingRuns(),
         this.atsApi.fetchCandidates(),
         this.atsApi.fetchEmailImports(),
+        this.atsApi.fetchTelemetryAlerts().catch(() => []),
       ]);
       this.jobs.set(jobs);
       if (jobs.length > 0 && !jobs.some((j) => j.id === this.selectedJobId())) {
@@ -548,6 +552,7 @@ export class AppComponent implements OnInit, OnDestroy {
       this.runs.set(runs);
       this.candidates.set(candidates);
       this.emailImports.set(emailImports);
+      this.telemetryAlerts.set(telemetryAlerts);
     } finally {
       this.loading.set(false);
     }
@@ -635,6 +640,19 @@ export class AppComponent implements OnInit, OnDestroy {
   onCandidateSaved(): void {
     this.toastMessage.set('Candidate saved to pipeline.');
     void this.refreshAll();
+  }
+
+  async handleSaveAdapterConfig(event: {
+    boardId: string;
+    patch: Partial<BoardAdapterConfig>;
+  }): Promise<void> {
+    try {
+      const updated = await this.atsApi.updateAdapter(event.boardId, event.patch);
+      this.adapters.set(this.adapters().map((a) => (a.boardId === updated.boardId ? updated : a)));
+      this.toastMessage.set(`Updated ${updated.shortName} adapter v${updated.version} in MongoDB.`);
+    } catch (err) {
+      this.toastMessage.set(err instanceof Error ? err.message : 'Unable to save adapter config.');
+    }
   }
 
   async handleToggleSession(event: {

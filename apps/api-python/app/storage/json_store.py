@@ -5,8 +5,10 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from ..core.adapters import list_board_adapters
 from ..models.schemas import (
     AtsDatabaseState,
+    BoardAdapterConfig,
     BoardSessionStatus,
     CandidateRecord,
     CandidateResumeMeta,
@@ -117,6 +119,26 @@ class LocalJsonStore(AtsStore):
                 return False
             self._save_sync(state)
             return True
+
+    async def list_adapters(self) -> List[BoardAdapterConfig]:
+        async with self._lock:
+            stored = dict(self._load_sync().adapters)
+        merged: Dict[str, BoardAdapterConfig] = {
+            a.board_id: a for a in list_board_adapters()
+        }
+        merged.update(stored)
+        return list(merged.values())
+
+    async def get_adapter(self, board_id: str) -> Optional[BoardAdapterConfig]:
+        adapters = await self.list_adapters()
+        return next((a for a in adapters if a.board_id == board_id), None)
+
+    async def upsert_adapter(self, adapter: BoardAdapterConfig) -> BoardAdapterConfig:
+        async with self._lock:
+            state = self._load_sync()
+            state.adapters[adapter.board_id] = adapter
+            self._save_sync(state)
+            return adapter
 
     async def list_board_sessions(self, *, tenant_id: str) -> Dict[str, BoardSessionStatus]:
         async with self._lock:

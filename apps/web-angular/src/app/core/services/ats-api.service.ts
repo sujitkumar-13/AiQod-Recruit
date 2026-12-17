@@ -262,6 +262,41 @@ export class AtsApiService {
     return data.adapters;
   }
 
+  async updateAdapter(
+    boardId: string,
+    patch: Partial<BoardAdapterConfig>
+  ): Promise<BoardAdapterConfig> {
+    const data = await parseJson<{ adapter: BoardAdapterConfig }>(
+      await fetch(`/api/adapters/${encodeURIComponent(boardId)}`, {
+        method: 'PUT',
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(patch),
+      })
+    );
+    return data.adapter;
+  }
+
+  async fetchTelemetryAlerts(): Promise<
+    Array<{
+      boardId: string;
+      adapterVersion: string;
+      runs: number;
+      failureRate: number;
+      needsAttention: boolean;
+    }>
+  > {
+    const data = await parseJson<{
+      alerts: Array<{
+        boardId: string;
+        adapterVersion: string;
+        runs: number;
+        failureRate: number;
+        needsAttention: boolean;
+      }>;
+    }>(await fetch('/api/telemetry/alerts', { headers: authHeaders() }));
+    return data.alerts;
+  }
+
   async fetchAdapter(boardId: string): Promise<BoardAdapterConfig> {
     return fetchAdapterApi(boardId);
   }

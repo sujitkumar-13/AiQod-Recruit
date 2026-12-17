@@ -130,7 +130,7 @@ def test_rejects_incomplete_job_and_disabled_board(tmp_path: Path) -> None:
     res = client.post(
         "/api/auth/extension-token",
         headers=headers,
-        json={"jobId": incomplete_job["id"], "boardId": "naukri-sandbox"},
+        json={"jobId": incomplete_job["id"], "boardId": "naukri"},
     )
     assert res.status_code == 422
     assert len(res.json()["missingRequiredFields"]) > 0
@@ -151,7 +151,7 @@ def test_posting_status_telemetry_and_immutability(tmp_path: Path) -> None:
     issued = client.post(
         "/api/auth/extension-token",
         headers=headers,
-        json={"jobId": job["id"], "boardId": "naukri-sandbox"},
+        json={"jobId": job["id"], "boardId": "naukri"},
     )
     assert issued.status_code == 201
     token = issued.json()["token"]
@@ -160,13 +160,13 @@ def test_posting_status_telemetry_and_immutability(tmp_path: Path) -> None:
     dup = client.post(
         "/api/auth/extension-token",
         headers=headers,
-        json={"jobId": job["id"], "boardId": "naukri-sandbox"},
+        json={"jobId": job["id"], "boardId": "naukri"},
     )
     assert dup.status_code == 409
 
     unauth = client.post(
         f"/api/jobs/{job['id']}/board-status",
-        json={"runId": run_id, "boardId": "naukri-sandbox", "status": "ready_for_review"},
+        json={"runId": run_id, "boardId": "naukri", "status": "ready_for_review"},
     )
     assert unauth.status_code == 401
 
@@ -175,7 +175,7 @@ def test_posting_status_telemetry_and_immutability(tmp_path: Path) -> None:
         headers={"Authorization": f"Bearer {token}"},
         json={
             "runId": run_id,
-            "boardId": "naukri-sandbox",
+            "boardId": "naukri",
             "status": "published",
             "publishedUrl": "https://recruit.naukri.com/jobs/999",
         },
@@ -186,7 +186,7 @@ def test_posting_status_telemetry_and_immutability(tmp_path: Path) -> None:
     revert = client.post(
         f"/api/jobs/{job['id']}/board-status",
         headers={"Authorization": f"Bearer {token}"},
-        json={"runId": run_id, "boardId": "naukri-sandbox", "status": "filling_details"},
+        json={"runId": run_id, "boardId": "naukri", "status": "filling_details"},
     )
     assert revert.status_code == 409
 
@@ -195,7 +195,7 @@ def test_posting_status_telemetry_and_immutability(tmp_path: Path) -> None:
         headers={"Authorization": f"Bearer {token}"},
         json={
             "runId": run_id,
-            "boardId": "naukri-sandbox",
+            "boardId": "naukri",
             "adapterVersion": "1.2.0",
             "totalFields": 14,
             "filledCount": 13,
@@ -211,7 +211,7 @@ def test_board_sessions_credential_policy_and_job_patch(tmp_path: Path) -> None:
     job = _create_sample_job(client, headers, location="", salary_range=None)
 
     bad = client.post(
-        "/api/board-sessions/naukri-sandbox",
+        "/api/board-sessions/naukri",
         headers=headers,
         json={"isAuthenticated": True, "password": "secret"},
     )
@@ -236,3 +236,55 @@ def test_board_sessions_credential_policy_and_job_patch(tmp_path: Path) -> None:
     assert patched.status_code == 200
     assert patched.json()["job"]["location"] == "Pune, Maharashtra"
     assert patched.json()["job"]["boardDetails"]["naukriIndustry"] == "IT Services"
+
+
+def test_adapter_update_and_telemetry_alerts(tmp_path: Path) -> None:
+    client, headers, _ = _make_authed_client(tmp_path)
+    job = _create_sample_job(client, headers, salary_range="default")
+
+    upd = client.put(
+        "/api/adapters/naukri",
+        headers=headers,
+        json={"version": "2.1.0"},
+    )
+    assert upd.status_code == 200
+    assert upd.json()["adapter"]["version"] == "2.1.0"
+
+    fetched = client.get("/api/adapters/naukri")
+    assert fetched.status_code == 200
+    assert fetched.json()["adapter"]["version"] == "2.1.0"
+
+    issued = client.post(
+        "/api/auth/extension-token",
+        headers=headers,
+        json={"jobId": job["id"], "boardId": "naukri"},
+    )
+    assert issued.status_code == 201
+    token = issued.json()["token"]
+    run_id = issued.json()["run"]["runId"]
+
+    tel = client.post(
+        "/api/telemetry/fill-run",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "runId": run_id,
+            "boardId": "naukri",
+            "adapterVersion": "2.1.0",
+            "totalFields": 10,
+            "filledCount": 7,
+            "failedFields": [
+                {"boardFieldId": "salary", "reason": "selector_not_found"},
+                {"boardFieldId": "workMode", "reason": "selector_not_found"},
+                {"boardFieldId": "skills", "reason": "selector_not_found"},
+            ],
+            "durationMs": 610,
+        },
+    )
+    assert tel.status_code == 201
+
+    alerts_res = client.get("/api/telemetry/alerts", headers=headers)
+    assert alerts_res.status_code == 200
+    alerts = alerts_res.json()["alerts"]
+    naukri_alert = next(a for a in alerts if a["boardId"] == "naukri")
+    assert naukri_alert["needsAttention"] is True
+    assert naukri_alert["failureRate"] >= 0.2

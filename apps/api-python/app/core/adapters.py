@@ -10,70 +10,60 @@ from ..models.schemas import (
 )
 
 
-def _create_sandbox_field_mappings(
-    include_benefits: bool = True,
-    include_qualifications: bool = True,
-    include_recruiter_email: bool = True,
-    title_label: str = "Job Title / Designation",
+def _create_common_field_mappings(
+    *,
+    title_label: str = "Job title",
+    description_label: str = "Job description",
+    location_label: str = "Job location",
+    extra_rules: Optional[List[FieldMappingRule]] = None,
 ) -> List[FieldMappingRule]:
     rules: List[FieldMappingRule] = [
         FieldMappingRule(
             ats_field="title",
             board_field_id="jobTitle",
             board_field_label=title_label,
-            selector="#nb-job-title",
+            selector=f"label:{title_label}",
             type="text",
             required=True,
         ),
         FieldMappingRule(
             ats_field="companyName",
             board_field_id="companyName",
-            board_field_label="Hiring Company Name",
-            selector="#nb-company-name",
+            board_field_label="Company name",
+            selector="label:Company",
             type="text",
             required=True,
         ),
         FieldMappingRule(
             ats_field="employmentType",
             board_field_id="employmentType",
-            board_field_label="Employment Type",
-            selector="#nb-employment-type",
+            board_field_label="Employment type",
+            selector="label:Employment type",
             type="select",
             required=True,
-            option_map={
-                "Full-time": "full_time",
-                "Part-time": "part_time",
-                "Contract": "contract",
-                "Internship": "internship",
-            },
         ),
         FieldMappingRule(
             ats_field="workMode",
             board_field_id="workMode",
-            board_field_label="Work Mode",
-            selector="#nb-work-mode",
+            board_field_label="Work mode",
+            selector="label:Work mode",
             type="select",
             required=True,
-            option_map={
-                "Onsite": "onsite",
-                "Hybrid": "hybrid",
-                "Remote": "remote",
-            },
         ),
         FieldMappingRule(
             ats_field="location",
             board_field_id="location",
-            board_field_label="Job Location (Typeahead)",
-            selector="#nb-location-typeahead",
+            board_field_label=location_label,
+            selector=f"label:{location_label}",
             type="typeahead",
             required=True,
-            typeahead_option_selector="[data-location-option]",
+            typeahead_option_selector='[role="option"]',
         ),
         FieldMappingRule(
             ats_field="experienceRange",
             board_field_id="experienceRange",
-            board_field_label="Experience Band",
-            selector="#nb-experience-band",
+            board_field_label="Experience",
+            selector="label:Experience",
             type="select",
             required=True,
             transform="experience_range",
@@ -81,8 +71,8 @@ def _create_sandbox_field_mappings(
         FieldMappingRule(
             ats_field="salaryRange",
             board_field_id="salaryRange",
-            board_field_label="Compensation Range",
-            selector="#nb-salary-range",
+            board_field_label="Salary",
+            selector="label:Salary",
             type="text",
             required=True,
             transform="salary_formatted",
@@ -90,8 +80,8 @@ def _create_sandbox_field_mappings(
         FieldMappingRule(
             ats_field="skills",
             board_field_id="skills",
-            board_field_label="Key Skills",
-            selector="#nb-skills-input",
+            board_field_label="Key skills",
+            selector="label:Skills",
             type="text",
             required=True,
             transform="join_comma",
@@ -99,245 +89,242 @@ def _create_sandbox_field_mappings(
         FieldMappingRule(
             ats_field="description",
             board_field_id="jobDescription",
-            board_field_label="Role Overview (Rich Text)",
-            selector="#nb-description-editor",
+            board_field_label=description_label,
+            selector='[contenteditable="true"]',
             type="richtext",
             required=True,
             transform="html_paragraphs",
         ),
         FieldMappingRule(
-            ats_field="responsibilities",
-            board_field_id="responsibilities",
-            board_field_label="Key Responsibilities",
-            selector="#nb-responsibilities",
-            type="textarea",
-            required=False,
-            transform="join_bullets",
-        ),
-        FieldMappingRule(
             ats_field="applicationBaseUrl",
             board_field_id="applicationUrl",
-            board_field_label="ATS Application URL (with Source Attribution)",
-            selector="#nb-application-url",
+            board_field_label="External Apply URL",
+            selector="label:Apply URL",
             type="text",
             required=True,
             transform="application_url_with_src",
         ),
     ]
-
-    if include_qualifications:
-        rules.append(
-            FieldMappingRule(
-                ats_field="qualifications",
-                board_field_id="qualifications",
-                board_field_label="Qualifications & Education",
-                selector="#nb-qualifications",
-                type="textarea",
-                required=False,
-                transform="join_bullets",
-            )
-        )
-
-    if include_benefits:
-        rules.append(
-            FieldMappingRule(
-                ats_field="benefits",
-                board_field_id="benefits",
-                board_field_label="Perks & Benefits",
-                selector="#nb-benefits",
-                type="textarea",
-                required=False,
-                transform="join_comma",
-            )
-        )
-
-    if include_recruiter_email:
-        rules.append(
-            FieldMappingRule(
-                ats_field="recruiterContact.email",
-                board_field_id="recruiterEmail",
-                board_field_label="Recruiter Contact Email",
-                selector="#nb-recruiter-email",
-                type="text",
-                required=False,
-            )
-        )
-
+    if extra_rules:
+        rules.extend(extra_rules)
     return rules
 
 
-def _build_sandbox_board(
-    board_id: str,
-    display_name: str,
-    short_name: str,
-    version: str,
-    description: str,
-    status_label: str = "Operational (Sandbox)",
-    **field_options: object,
-) -> BoardAdapterConfig:
-    return BoardAdapterConfig(
-        board_id=board_id,
-        display_name=display_name,
-        short_name=short_name,
-        version=version,
+BOARD_ADAPTERS: Dict[str, BoardAdapterConfig] = {
+    "naukri": BoardAdapterConfig(
+        board_id="naukri",
+        display_name="Naukri Employer Portal",
+        short_name="Naukri",
+        version="2.0.0",
         enabled=True,
-        is_sandbox=True,
-        status_label=status_label,  # type: ignore[arg-type]
-        description=description,
-        post_url=f"/mock-board/{board_id}",
-        allowed_origins=[
-            "http://localhost:3000",
-            "http://127.0.0.1:3000",
-            "http://localhost:4200",
-            "http://127.0.0.1:4200",
-            "http://localhost:8000",
-            "http://127.0.0.1:8000",
-        ],
+        is_sandbox=False,
+        status_label="Operational (PoC)",
+        description="Naukri employer job posting form with label-first selectors and remote JSON adapter config.",
+        post_url="https://recruit.naukri.com/job-posting",
+        allowed_origins=["https://recruit.naukri.com", "https://www.naukri.com"],
         login_detection=LoginDetectionRules(
-            unauthenticated_selectors=['[data-board-login-form="true"]', "#naukri-login-email"],
-            authenticated_selectors=['[data-board-authenticated="true"]', "#naukri-post-job-form"],
-            login_url_patterns=["/login", "signin"],
+            unauthenticated_selectors=['input[type="password"]', 'form[action*="login"]'],
+            authenticated_selectors=['[contenteditable="true"]', 'input[name*="title" i]'],
+            login_url_patterns=["/login", "/nlogin", "signin"],
         ),
         readiness_detection=ReadinessDetectionRules(
-            form_root_selector="#naukri-post-job-form",
-            required_ready_selectors=["#nb-job-title", "#nb-skills-input", "#nb-responsibilities"],
-            timeout_ms=6000,
+            form_root_selector="form",
+            required_ready_selectors=['[contenteditable="true"]'],
+            timeout_ms=10000,
         ),
-        field_mappings=_create_sandbox_field_mappings(**field_options),  # type: ignore[arg-type]
+        field_mappings=_create_common_field_mappings(
+            extra_rules=[
+                FieldMappingRule(
+                    ats_field="boardDetails.naukriIndustry",
+                    board_field_id="naukriIndustry",
+                    board_field_label="Industry",
+                    selector="label:Industry",
+                    type="select",
+                    required=False,
+                ),
+                FieldMappingRule(
+                    ats_field="boardDetails.naukriFunctionalArea",
+                    board_field_id="naukriFunctionalArea",
+                    board_field_label="Functional area",
+                    selector="label:Functional area",
+                    type="select",
+                    required=False,
+                ),
+            ]
+        ),
         success_detection=SuccessDetectionRules(
-            confirmation_selector='[data-board-published="true"]',
-            published_url_selector="[data-published-job-url]",
-            published_url_attribute="data-published-job-url",
+            confirmation_selector='[data-testid*="success" i], .success-banner',
+            published_url_selector='a[href*="naukri.com/job-listings"]',
+            published_url_attribute="href",
         ),
-        compliance_note=(
-            "Authorized controlled sandbox environment. Sign in first in Board Adapters, "
-            "then queue posting; final Publish click remains manual."
-        ),
-    )
-
-
-BOARD_ADAPTERS: Dict[str, BoardAdapterConfig] = {
-    "naukri-sandbox": _build_sandbox_board(
-        board_id="naukri-sandbox",
-        display_name="Naukri Employer Portal (Sandbox PoC)",
-        short_name="Naukri",
-        version="1.2.0",
-        status_label="Operational (PoC)",
-        description=(
-            "Controlled Naukri-style employer posting portal supporting dynamic sections, "
-            "typeahead location, rich-text description, and manual publish verification."
-        ),
-    ),
-    "indeed-sandbox": _build_sandbox_board(
-        board_id="indeed-sandbox",
-        display_name="Indeed Employer (Sandbox)",
-        short_name="Indeed",
-        version="1.0.0",
-        description=(
-            "Controlled Indeed-style employer sandbox for testing login-first session verification, "
-            "compensation formatting, and sequential multi-board publishing."
-        ),
-        title_label="Job Title",
-        include_recruiter_email=False,
-    ),
-    "linkedin-sandbox": _build_sandbox_board(
-        board_id="linkedin-sandbox",
-        display_name="LinkedIn Jobs (Sandbox)",
-        short_name="LinkedIn",
-        version="1.0.0",
-        description=(
-            "Controlled LinkedIn-style recruiter sandbox for testing pre-authenticated sessions "
-            "and manual review without touching live LinkedIn production."
-        ),
-        title_label="Job Title",
-        include_benefits=False,
-    ),
-    "internshala-sandbox": _build_sandbox_board(
-        board_id="internshala-sandbox",
-        display_name="Internshala Employer (Sandbox)",
-        short_name="Internshala",
-        version="1.0.0",
-        description=(
-            "Controlled Internshala-style sandbox supporting internships and early-career "
-            "full-time requisitions with skills and stipend/CTC mapping."
-        ),
-    ),
-    "unstop-sandbox": _build_sandbox_board(
-        board_id="unstop-sandbox",
-        display_name="Unstop Opportunities (Sandbox)",
-        short_name="Unstop",
-        version="1.0.0",
-        description=(
-            "Controlled Unstop-style campus and hiring challenge portal sandbox for testing "
-            "multi-board queue execution."
-        ),
-        include_qualifications=False,
-    ),
-    "hiremee-sandbox": _build_sandbox_board(
-        board_id="hiremee-sandbox",
-        display_name="HireMee Corporate (Sandbox)",
-        short_name="HireMee",
-        version="1.0.0",
-        description=(
-            "Controlled HireMee-style corporate job posting sandbox with full skill, experience, "
-            "and source-attributed ATS URL mapping."
-        ),
+        compliance_note="Recruiter signs in directly on Naukri and clicks Post manually. Adapter JSON editable live in MongoDB.",
     ),
     "indeed": BoardAdapterConfig(
         board_id="indeed",
-        display_name="Indeed Employer (Live)",
-        short_name="Indeed Live",
-        version="0.0.0",
-        enabled=False,
+        display_name="Indeed Employer",
+        short_name="Indeed",
+        version="2.0.0",
+        enabled=True,
         is_sandbox=False,
-        status_label="Planned (Not Implemented)",
-        description="Live external Indeed employer target disabled pending official partner API authorization.",
+        status_label="Operational (PoC)",
+        description="Indeed employer posting flow with compensation, location typeahead, and manual Post review.",
         post_url="https://employers.indeed.com/p/post-job",
-        allowed_origins=[],
+        allowed_origins=["https://employers.indeed.com"],
         login_detection=LoginDetectionRules(
-            unauthenticated_selectors=[],
-            authenticated_selectors=[],
-            login_url_patterns=[],
+            unauthenticated_selectors=['input[type="password"]', '#login-email-input'],
+            authenticated_selectors=['form', '[data-testid*="job-title" i]'],
+            login_url_patterns=["/auth", "/login", "account/login"],
         ),
         readiness_detection=ReadinessDetectionRules(
-            form_root_selector="",
-            required_ready_selectors=[],
-            timeout_ms=5000,
+            form_root_selector="form",
+            required_ready_selectors=["input"],
+            timeout_ms=10000,
         ),
-        field_mappings=[],
+        field_mappings=_create_common_field_mappings(),
         success_detection=SuccessDetectionRules(
-            confirmation_selector="",
-            published_url_selector="",
+            confirmation_selector='[data-testid*="confirmation" i]',
+            published_url_selector='a[href*="indeed.com/viewjob"]',
+            published_url_attribute="href",
         ),
-        compliance_note="Disabled for live domain. Use Indeed Employer (Sandbox) for safe testing.",
+        compliance_note="Recruiter signs in on Indeed and reviews sponsored/free options before clicking Post manually.",
+    ),
+    "internshala": BoardAdapterConfig(
+        board_id="internshala",
+        display_name="Internshala Employer",
+        short_name="Internshala",
+        version="2.0.0",
+        enabled=True,
+        is_sandbox=False,
+        status_label="Operational (PoC)",
+        description="Internshala job & internship posting adapter with stipend/duration mapping.",
+        post_url="https://internshala.com/employer/post_job",
+        allowed_origins=["https://internshala.com"],
+        login_detection=LoginDetectionRules(
+            unauthenticated_selectors=['#login-form', 'input[type="password"]'],
+            authenticated_selectors=["form"],
+            login_url_patterns=["/login"],
+        ),
+        readiness_detection=ReadinessDetectionRules(
+            form_root_selector="form",
+            required_ready_selectors=["input"],
+            timeout_ms=8000,
+        ),
+        field_mappings=_create_common_field_mappings(
+            extra_rules=[
+                FieldMappingRule(
+                    ats_field="boardDetails.internshalaStipend",
+                    board_field_id="internshalaStipend",
+                    board_field_label="Stipend / CTC",
+                    selector="label:Stipend",
+                    type="text",
+                    required=False,
+                ),
+            ]
+        ),
+        success_detection=SuccessDetectionRules(
+            confirmation_selector=".alert-success",
+            published_url_selector='a[href*="internshala.com/job/detail"]',
+            published_url_attribute="href",
+        ),
+        compliance_note="Recruiter signs in on Internshala and clicks Post manually.",
+    ),
+    "unstop": BoardAdapterConfig(
+        board_id="unstop",
+        display_name="Unstop Opportunities",
+        short_name="Unstop",
+        version="2.0.0",
+        enabled=True,
+        is_sandbox=False,
+        status_label="Operational (PoC)",
+        description="Unstop job & campus opportunity posting adapter with eligibility field support.",
+        post_url="https://unstop.com/manage/opportunity/create",
+        allowed_origins=["https://unstop.com"],
+        login_detection=LoginDetectionRules(
+            unauthenticated_selectors=['input[type="password"]'],
+            authenticated_selectors=["form"],
+            login_url_patterns=["/login", "/auth"],
+        ),
+        readiness_detection=ReadinessDetectionRules(
+            form_root_selector="form",
+            required_ready_selectors=["input"],
+            timeout_ms=8000,
+        ),
+        field_mappings=_create_common_field_mappings(
+            extra_rules=[
+                FieldMappingRule(
+                    ats_field="boardDetails.unstopEligibility",
+                    board_field_id="unstopEligibility",
+                    board_field_label="Eligibility",
+                    selector="label:Eligibility",
+                    type="text",
+                    required=False,
+                ),
+            ]
+        ),
+        success_detection=SuccessDetectionRules(
+            confirmation_selector='[class*="success" i]',
+            published_url_selector='a[href*="unstop.com/jobs"]',
+            published_url_attribute="href",
+        ),
+        compliance_note="Recruiter signs in on Unstop and clicks Post manually.",
+    ),
+    "hiremee": BoardAdapterConfig(
+        board_id="hiremee",
+        display_name="HireMee Corporate",
+        short_name="HireMee",
+        version="2.0.0",
+        enabled=True,
+        is_sandbox=False,
+        status_label="Operational (PoC)",
+        description="HireMee corporate requisition posting adapter.",
+        post_url="https://hiremee.co.in/",
+        allowed_origins=["https://hiremee.co.in", "https://www.hiremee.co.in"],
+        login_detection=LoginDetectionRules(
+            unauthenticated_selectors=['input[type="password"]'],
+            authenticated_selectors=["form"],
+            login_url_patterns=["/login"],
+        ),
+        readiness_detection=ReadinessDetectionRules(
+            form_root_selector="form",
+            required_ready_selectors=["input"],
+            timeout_ms=8000,
+        ),
+        field_mappings=_create_common_field_mappings(),
+        success_detection=SuccessDetectionRules(
+            confirmation_selector=".alert-success",
+            published_url_selector='a[href*="hiremee.co.in"]',
+            published_url_attribute="href",
+        ),
+        compliance_note="Recruiter signs in on HireMee and clicks Post manually.",
     ),
     "linkedin": BoardAdapterConfig(
         board_id="linkedin",
-        display_name="LinkedIn Jobs (Live)",
-        short_name="LinkedIn Live",
-        version="0.0.0",
+        display_name="LinkedIn Jobs",
+        short_name="LinkedIn",
+        version="1.0.0",
         enabled=False,
         is_sandbox=False,
         status_label="Planned (Not Implemented)",
-        description="Live LinkedIn production domain disabled; requires official partner API approval.",
+        description="LinkedIn job posting disabled by default pending Apply Connect partner review; explicit-click capture supported.",
         post_url="https://www.linkedin.com/talent/post-a-job",
-        allowed_origins=[],
+        allowed_origins=["https://www.linkedin.com"],
         login_detection=LoginDetectionRules(
-            unauthenticated_selectors=[],
-            authenticated_selectors=[],
-            login_url_patterns=[],
+            unauthenticated_selectors=['input[name="session_password"]'],
+            authenticated_selectors=["form"],
+            login_url_patterns=["/login", "/uas/login"],
         ),
         readiness_detection=ReadinessDetectionRules(
-            form_root_selector="",
-            required_ready_selectors=[],
-            timeout_ms=5000,
+            form_root_selector="form",
+            required_ready_selectors=["input"],
+            timeout_ms=10000,
         ),
-        field_mappings=[],
+        field_mappings=_create_common_field_mappings(),
         success_detection=SuccessDetectionRules(
-            confirmation_selector="",
-            published_url_selector="",
+            confirmation_selector='[data-test-job-posted="true"]',
+            published_url_selector='a[href*="linkedin.com/jobs/view"]',
+            published_url_attribute="href",
         ),
-        compliance_note="Disabled. LinkedIn terms prohibit unauthorized automation on live production pages.",
+        compliance_note="Disabled by default for posting due to LinkedIn automation restrictions; enable via MongoDB only after review.",
     ),
 }
 

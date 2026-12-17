@@ -343,36 +343,56 @@ async function openCandidateCaptureModal(): Promise<void> {
 function mountSaveToAtsButton(): void {
   if (isTrustedAtsOrigin(window.location.origin)) return;
   if (!isSupportedCandidateProfilePage(window.location.href, document)) return;
-  if (document.getElementById('aiqod-save-candidate-fab')) return;
+  if (document.getElementById('aiqod-save-candidate-host')) return;
 
-  const fab = createStyledEl(
-    'button',
-    {
-      position: 'fixed',
-      bottom: '24px',
-      right: '24px',
-      zIndex: '2147483646',
-      background: '#3b5bdb',
-      color: '#ffffff',
-      border: 'none',
-      borderRadius: '10px',
-      padding: '12px 18px',
-      fontSize: '13px',
-      fontWeight: '600',
-      boxShadow: '0 10px 25px rgba(59, 91, 219, 0.35)',
-      cursor: 'pointer',
-      fontFamily: 'system-ui, -apple-system, Segoe UI, Roboto, sans-serif',
-    },
-    'Save to ATS'
-  );
-  fab.id = 'aiqod-save-candidate-fab';
+  const host = document.createElement('div');
+  host.id = 'aiqod-save-candidate-host';
+  Object.assign(host.style, {
+    position: 'fixed',
+    bottom: '24px',
+    right: '24px',
+    zIndex: '2147483646',
+  });
+
+  const shadow = host.attachShadow({ mode: 'open' });
+  const fab = document.createElement('button');
   fab.type = 'button';
+  fab.textContent = 'Save to AiQod ATS';
+  Object.assign(fab.style, {
+    background: '#3b5bdb',
+    color: '#ffffff',
+    border: 'none',
+    borderRadius: '10px',
+    padding: '12px 18px',
+    fontSize: '13px',
+    fontWeight: '600',
+    boxShadow: '0 10px 25px rgba(59, 91, 219, 0.35)',
+    cursor: 'pointer',
+    fontFamily: 'system-ui, -apple-system, Segoe UI, Roboto, sans-serif',
+  });
   fab.onclick = () => void openCandidateCaptureModal();
-  document.body?.appendChild(fab);
+
+  shadow.appendChild(fab);
+  document.body?.appendChild(host);
 }
 
 export default defineContentScript({
-  matches: ['http://localhost:3000/*', 'http://127.0.0.1:3000/*', 'https://*/*'],
+  matches: [
+    'http://localhost:4200/*',
+    'http://127.0.0.1:4200/*',
+    'http://localhost:8000/*',
+    'http://127.0.0.1:8000/*',
+    'http://localhost:3000/*',
+    'http://127.0.0.1:3000/*',
+    'https://www.linkedin.com/*',
+    'https://*.naukri.com/*',
+    'https://employers.indeed.com/*',
+    'https://*.indeed.com/*',
+    'https://unstop.com/*',
+    'https://internshala.com/*',
+    'https://*.hiremee.co.in/*',
+    'https://*.run.app/*',
+  ],
   runAt: 'document_idle',
   main() {
     mountSaveToAtsButton();

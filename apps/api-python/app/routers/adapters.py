@@ -3,14 +3,13 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from ..core.adapters import get_board_adapter, list_board_adapters
 from ..core.payload_mapper import sanitize_text
 from ..core.security import (
     UserSessionClaims,
     contains_forbidden_credential_keys,
     require_user_bearer,
 )
-from ..models.schemas import BoardSessionStatus, to_api_dict
+from ..models.schemas import BoardAdapterConfig, BoardSessionStatus, to_api_dict
 from ..storage.base import AtsStore
 
 
@@ -19,14 +18,46 @@ def create_adapters_router(store: AtsStore) -> APIRouter:
 
     @router.get("/api/adapters")
     async def list_adapters():
-        return {"adapters": [to_api_dict(a) for a in list_board_adapters()]}
+        adapters = await store.list_adapters()
+        return {"adapters": [to_api_dict(a) for a in adapters]}
 
     @router.get("/api/adapters/{board_id}")
     async def get_adapter(board_id: str):
-        adapter = get_board_adapter(board_id)
+        adapter = await store.get_adapter(board_id)
         if not adapter:
             raise HTTPException(status_code=404, detail=f'Board adapter "{board_id}" was not found.')
         return {"adapter": to_api_dict(adapter)}
+
+    @router.put("/api/adapters/{board_id}")
+    async def update_adapter(
+        board_id: str,
+        request: Request,
+        _user: UserSessionClaims = Depends(require_user_bearer),
+    ):
+        existing = await store.get_adapter(board_id)
+        if not existing:
+            raise HTTPException(status_code=404, detail=f'Board adapter "{board_id}" was not found.')
+
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise HTTPException(status_code=400, detail="Request body must be a JSON object.")
+
+        if contains_forbidden_credential_keys(body):
+            raise HTTPException(
+                status_code=400,
+                detail="Adapter configurations cannot contain credentials or secrets.",
+            )
+
+        merged = existing.model_dump(by_alias=True)
+        merged.update(body)
+        merged["boardId"] = existing.board_id
+        try:
+            updated = BoardAdapterConfig.model_validate(merged)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid adapter configuration: {exc}") from exc
+
+        saved = await store.upsert_adapter(updated)
+        return {"adapter": to_api_dict(saved)}
 
     @router.get("/api/board-sessions")
     async def list_sessions(user: UserSessionClaims = Depends(require_user_bearer)):
@@ -39,7 +70,7 @@ def create_adapters_router(store: AtsStore) -> APIRouter:
         request: Request,
         user: UserSessionClaims = Depends(require_user_bearer),
     ):
-        adapter = get_board_adapter(board_id)
+        adapter = await store.get_adapter(board_id)
         if not adapter or not adapter.enabled:
             raise HTTPException(
                 status_code=404,

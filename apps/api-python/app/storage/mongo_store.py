@@ -7,7 +7,9 @@ from typing import Any, Dict, List, Optional
 
 from motor.motor_asyncio import AsyncIOMotorClient
 
+from ..core.adapters import list_board_adapters
 from ..models.schemas import (
+    BoardAdapterConfig,
     BoardSessionStatus,
     CandidateRecord,
     CandidateResumeMeta,
@@ -54,6 +56,7 @@ class MongoAtsStore(AtsStore):
         self._initialized = False
 
         self.users_col = self._db["users"]
+        self.adapters_col = self._db["board_adapters"]
         self.jobs_col = self._db["jobs"]
         self.sessions_col = self._db["board_sessions"]
         self.runs_col = self._db["posting_runs"]
@@ -89,6 +92,14 @@ class MongoAtsStore(AtsStore):
 
             await self.users_col.create_index("id", unique=True)
             await self.users_col.create_index("email", unique=True)
+
+            await self.adapters_col.create_index("boardId", unique=True)
+            for default_adapter in list_board_adapters():
+                await self.adapters_col.update_one(
+                    {"boardId": default_adapter.board_id},
+                    {"$setOnInsert": default_adapter.model_dump(by_alias=True)},
+                    upsert=True,
+                )
 
             await self.jobs_col.create_index("id", unique=True)
             await self.jobs_col.create_index([("tenantId", 1), ("updatedAt", -1)])
@@ -184,6 +195,25 @@ class MongoAtsStore(AtsStore):
         await self.ensure_ready()
         res = await self.jobs_col.delete_one({"id": job_id, "tenantId": tenant_id})
         return bool(getattr(res, "deleted_count", 0) > 0)
+
+    async def list_adapters(self) -> List[BoardAdapterConfig]:
+        await self.ensure_ready()
+        docs = await self.adapters_col.find({}, {"_id": 0}).to_list(length=100)
+        return [BoardAdapterConfig.model_validate(d) for d in docs]
+
+    async def get_adapter(self, board_id: str) -> Optional[BoardAdapterConfig]:
+        await self.ensure_ready()
+        doc = await self.adapters_col.find_one({"boardId": board_id}, {"_id": 0})
+        return BoardAdapterConfig.model_validate(doc) if doc else None
+
+    async def upsert_adapter(self, adapter: BoardAdapterConfig) -> BoardAdapterConfig:
+        await self.ensure_ready()
+        await self.adapters_col.replace_one(
+            {"boardId": adapter.board_id},
+            adapter.model_dump(by_alias=True),
+            upsert=True,
+        )
+        return adapter
 
     async def list_board_sessions(self, *, tenant_id: str) -> Dict[str, BoardSessionStatus]:
         await self.ensure_ready()

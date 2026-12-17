@@ -56,7 +56,7 @@ def test_capture_token_scoping_resume_upload_and_deduplication(tmp_path: Path) -
         user_email="recruiter@acme.io",
         tenant_id="t1",
         job_id=job1_id,
-        board_id="naukri-sandbox",
+        board_id="naukri",
         run_id="run-1",
     )
     forbidden = client.post(
@@ -140,3 +140,38 @@ def test_inbound_email_parsing_and_duplicate_conflict(tmp_path: Path) -> None:
     )
     assert conflict.status_code == 409
     assert conflict.json()["resolutionRequired"] is True
+
+
+def test_inbound_email_webhook_tenant_routing_and_secret(tmp_path: Path, monkeypatch) -> None:
+    client, headers, job1_id, _job2_id = _setup(tmp_path)
+    tenant_id = client.get("/api/auth/me", headers=headers).json()["user"]["tenantId"]
+    monkeypatch.setenv("INBOUND_WEBHOOK_SECRET", "top-secret-hook")
+
+    raw_eml = (
+        "From: Indeed Apply <alerts@indeed.com>\n"
+        "Subject: Application for REQ-2026-014 - Senior Full-Stack Engineer (Platform)\n\n"
+        "Candidate Name: Rohan Deshmukh\n"
+        "Candidate Email: rohan.deshmukh@example.com\n"
+        "Phone: +91-98111-22334\n"
+        "Skills: React, Python, MongoDB\n"
+    )
+
+    unauth = client.post(
+        "/api/webhooks/inbound-email",
+        json={"to": f"apply+{tenant_id}@inbound.yourats.com", "rawEmail": raw_eml},
+    )
+    assert unauth.status_code == 401
+
+    res = client.post(
+        "/api/webhooks/inbound-email",
+        headers={"X-Webhook-Secret": "top-secret-hook"},
+        json={
+            "to": f"apply+{tenant_id}@inbound.yourats.com",
+            "jobId": job1_id,
+            "rawEmail": raw_eml,
+        },
+    )
+    assert res.status_code == 201
+    assert res.json()["action"] == "created"
+    assert res.json()["candidate"]["tenantId"] == tenant_id
+    assert res.json()["candidate"]["fullName"] == "Rohan Deshmukh"

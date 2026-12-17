@@ -5,7 +5,6 @@ from typing import Any, Dict, List, Optional
 import uuid
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
-from ..core.adapters import get_board_adapter
 from ..core.payload_mapper import build_board_payload, sanitize_text
 from ..core.security import (
     UserSessionClaims,
@@ -328,7 +327,7 @@ def create_jobs_router(store: AtsStore) -> APIRouter:
         if not job:
             raise HTTPException(status_code=404, detail="Job requisition not found.")
 
-        adapter = get_board_adapter(board_id)
+        adapter = await store.get_adapter(board_id)
         if not adapter:
             raise HTTPException(status_code=404, detail=f'Board adapter "{board_id}" was not found.')
 

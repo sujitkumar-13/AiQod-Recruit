@@ -76,6 +76,22 @@ class _FakeCollection:
         if upsert:
             self.docs.append(dict(replacement))
 
+    async def update_one(
+        self, query: Dict[str, Any], update: Dict[str, Any], upsert: bool = False
+    ) -> None:
+        for idx, doc in enumerate(self.docs):
+            if all(doc.get(k) == v for k, v in query.items()):
+                if "$set" in update and isinstance(update["$set"], dict):
+                    self.docs[idx].update(dict(update["$set"]))
+                return
+        if upsert:
+            new_doc = dict(query)
+            if "$setOnInsert" in update and isinstance(update["$setOnInsert"], dict):
+                new_doc.update(dict(update["$setOnInsert"]))
+            if "$set" in update and isinstance(update["$set"], dict):
+                new_doc.update(dict(update["$set"]))
+            self.docs.append(new_doc)
+
     async def delete_one(self, query: Dict[str, Any]) -> Any:
         for idx, doc in enumerate(self.docs):
             if all(doc.get(k) == v for k, v in query.items()):

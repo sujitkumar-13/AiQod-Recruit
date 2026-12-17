@@ -249,7 +249,7 @@ export class PostToBoardsModalComponent implements OnChanges {
     allowDuplicate: boolean;
   }>();
 
-  readonly selectedBoardIds = signal<string[]>(['naukri-sandbox']);
+  readonly selectedBoardIds = signal<string[]>(['naukri']);
   readonly payloads = signal<Record<string, BoardPayloadResponse>>({});
   readonly launchError = signal<string | null>(null);
   readonly launching = signal(false);

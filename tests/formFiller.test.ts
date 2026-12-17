@@ -172,5 +172,44 @@ describe('Form Filler Engine, Login Detection & Publish Guardrails', () => {
     expect(unsafeUrl.published).toBe(false);
     expect(unsafeUrl.ambiguous).toBe(true);
   });
+
+  it('resolves fields via label: selector and marks Post button ready for review without submitting', async () => {
+    document.body.innerHTML = `
+      <form id="live-board-form">
+        <label for="job-title-input">Job Title</label>
+        <input id="job-title-input" type="text" />
+        <button id="post-job-btn" type="submit">Post Job</button>
+      </form>
+    `;
+
+    const submitSpy = vi.fn((e: Event) => e.preventDefault());
+    document.getElementById('live-board-form')!.addEventListener('submit', submitSpy);
+
+    const labelAdapter = {
+      ...adapter,
+      fieldMappings: [
+        {
+          boardFieldId: 'jobTitle',
+          boardFieldLabel: 'Job Title',
+          atsField: 'title' as const,
+          selector: 'label:Job Title',
+          type: 'text' as const,
+          required: true,
+        },
+      ],
+    };
+
+    const result = await fillFormWithAdapter(document, labelAdapter, {
+      jobTitle: 'Senior Backend Engineer',
+    });
+
+    expect(result.filledFields).toEqual(['jobTitle']);
+    expect(result.unfilledFields).toHaveLength(0);
+    expect((document.getElementById('job-title-input') as HTMLInputElement).value).toBe(
+      'Senior Backend Engineer'
+    );
+    expect(document.getElementById('post-job-btn')?.getAttribute('data-ats-ready-to-post')).toBe('true');
+    expect(submitSpy).not.toHaveBeenCalled();
+  });
 });
 
