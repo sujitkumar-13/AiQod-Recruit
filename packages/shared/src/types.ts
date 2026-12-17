@@ -33,8 +33,24 @@ export interface RecruiterContact {
   phone?: string;
 }
 
+export interface UserPublic {
+  id: string;
+  email: string;
+  fullName: string;
+  companyName: string;
+  tenantId: string;
+  createdAt: string;
+}
+
+export interface AuthSessionResponse {
+  token: string;
+  expiresAt: string;
+  user: UserPublic;
+}
+
 export interface JobRequisition {
   id: string;
+  tenantId?: string;
   code: string;
   title: string;
   companyName: string;
@@ -51,7 +67,8 @@ export interface JobRequisition {
   description: string;
   applicationBaseUrl: string;
   recruiterContact: RecruiterContact;
-  status: 'Open' | 'Draft' | 'Paused';
+  boardDetails?: Record<string, string>;
+  status: 'Open' | 'Draft' | 'Paused' | 'Closed';
   createdAt: string;
   updatedAt: string;
 }

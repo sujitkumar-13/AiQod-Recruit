@@ -5,7 +5,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from dotenv import load_dotenv
 
-load_dotenv()
+_ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
+load_dotenv(_ENV_FILE)
 
 
 @dataclass(frozen=True)
@@ -28,8 +29,8 @@ def load_settings() -> AppSettings:
         data_file_path=Path(
             os.getenv("ATS_DATA_FILE", str(base_dir / ".data" / "ats-store.json"))
         ),
-        mongodb_uri=os.getenv("MONGODB_URI", "mongodb://localhost:27017/yourats"),
-        mongodb_db_name=os.getenv("MONGODB_DB_NAME", "yourats"),
+        mongodb_uri=os.getenv("MONGODB_URI", "").strip(),
+        mongodb_db_name=os.getenv("MONGODB_DB_NAME", "yourats").strip() or "yourats",
         angular_dist_dir=Path(
             os.getenv(
                 "ANGULAR_DIST_DIR",

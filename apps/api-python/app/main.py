@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 import json
 from typing import Optional
 from fastapi import FastAPI, HTTPException, Request
@@ -11,18 +12,43 @@ from .config import load_settings
 from .routers.adapters import create_adapters_router
 from .routers.auth import create_auth_router
 from .routers.candidates import create_candidates_router
-from .routers.health import router as health_router
+from .routers.health import create_health_router
 from .routers.jobs import create_jobs_router
 from .routers.posting import create_posting_router
 from .storage.base import AtsStore
 from .storage.json_store import LocalJsonStore
+from .storage.mongo_store import MongoAtsStore
 
 
 def create_app(store: Optional[AtsStore] = None) -> FastAPI:
     settings = load_settings()
-    active_store = store or LocalJsonStore(settings.data_file_path)
 
-    app = FastAPI(title="YourATS Python API", version="1.0.0")
+    if store is not None:
+        active_store = store
+    elif settings.store_driver == "mongo":
+        if not settings.mongodb_uri:
+            raise RuntimeError("MONGODB_URI must be configured in .env when STORE_DRIVER=mongo.")
+        active_store = MongoAtsStore(
+            mongodb_uri=settings.mongodb_uri,
+            db_name=settings.mongodb_db_name,
+            resume_dir=settings.data_file_path.parent / "resumes",
+        )
+    else:
+        active_store = LocalJsonStore(settings.data_file_path)
+
+    storage_driver = "mongodb" if isinstance(active_store, MongoAtsStore) else "json"
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        if isinstance(active_store, MongoAtsStore):
+            await active_store.ensure_ready()
+        try:
+            yield
+        finally:
+            if isinstance(active_store, MongoAtsStore):
+                await active_store.close()
+
+    app = FastAPI(title="YourATS Python API", version="1.0.0", lifespan=lifespan)
 
     @app.middleware("http")
     async def add_security_headers(request: Request, call_next):
@@ -44,7 +70,7 @@ def create_app(store: Optional[AtsStore] = None) -> FastAPI:
     async def validation_exception_handler(_request: Request, _exc: RequestValidationError):
         return JSONResponse(status_code=400, content={"error": "Invalid request payload."})
 
-    app.include_router(health_router)
+    app.include_router(create_health_router(storage_driver))
     app.include_router(create_jobs_router(active_store))
     app.include_router(create_adapters_router(active_store))
     app.include_router(create_auth_router(active_store))

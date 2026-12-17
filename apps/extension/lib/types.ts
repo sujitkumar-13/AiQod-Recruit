@@ -36,7 +36,7 @@ export interface ActivePostingSession {
 }
 
 export type AtsToExtensionMessage =
-  | { type: 'ATS_PING'; requestId: string; atsBaseUrl?: string }
+  | { type: 'ATS_PING'; requestId: string; atsBaseUrl?: string; userToken?: string | null }
   | {
       type: 'ATS_CHECK_BOARD_SESSION';
       requestId: string;

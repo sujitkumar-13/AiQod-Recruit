@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import hmac
 import os
 import re
 import secrets
@@ -10,7 +12,7 @@ from typing import Any, Literal, Optional, Tuple
 from urllib.parse import urlparse
 
 import jwt
-from fastapi import Depends, HTTPException, Request
+from fastapi import HTTPException, Request
 
 ExtensionTokenPurpose = Literal["job_posting", "candidate_capture"]
 
@@ -27,6 +29,45 @@ def _get_signing_secret() -> str:
     return configured if len(configured) >= 16 else _EPHEMERAL_DEV_SECRET
 
 
+def hash_password(password: str) -> str:
+    salt = secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac(
+        "sha256",
+        password.encode("utf-8"),
+        salt.encode("utf-8"),
+        310_000,
+    ).hex()
+    return f"pbkdf2_sha256$310000${salt}${digest}"
+
+
+def verify_password(password: str, stored_hash: str) -> bool:
+    try:
+        scheme, iter_str, salt, expected_hex = stored_hash.split("$", 3)
+        if scheme != "pbkdf2_sha256":
+            return False
+        actual_hex = hashlib.pbkdf2_hmac(
+            "sha256",
+            password.encode("utf-8"),
+            salt.encode("utf-8"),
+            int(iter_str),
+        ).hex()
+        return hmac.compare_digest(actual_hex, expected_hex)
+    except Exception:
+        return False
+
+
+@dataclass(frozen=True)
+class UserSessionClaims:
+    user_id: str
+    email: str
+    tenant_id: str
+    full_name: str
+    company_name: str
+    iat: int
+    exp: int
+    jti: str
+
+
 @dataclass(frozen=True)
 class ExtensionTokenClaims:
     sub: str
@@ -38,6 +79,81 @@ class ExtensionTokenClaims:
     iat: int
     exp: int
     jti: str
+
+
+def issue_user_token(
+    *,
+    user_id: str,
+    email: str,
+    tenant_id: str,
+    full_name: str,
+    company_name: str,
+    ttl_seconds: int = 86400,
+) -> Tuple[str, str]:
+    now_sec = int(time.time())
+    exp_sec = now_sec + ttl_seconds
+    payload = {
+        "sub": user_id,
+        "email": email,
+        "tenantId": tenant_id,
+        "fullName": full_name,
+        "companyName": company_name,
+        "purpose": "user_session",
+        "iat": now_sec,
+        "exp": exp_sec,
+        "jti": str(uuid.uuid4()),
+    }
+    token = jwt.encode(payload, _get_signing_secret(), algorithm="HS256")
+    expires_iso = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(exp_sec))
+    return token, expires_iso
+
+
+def verify_user_token(
+    token: str,
+) -> Tuple[bool, Optional[UserSessionClaims], Optional[str]]:
+    if not token or not isinstance(token, str):
+        return False, None, "Missing authorization token."
+    try:
+        decoded = jwt.decode(token, _get_signing_secret(), algorithms=["HS256"])
+    except jwt.ExpiredSignatureError:
+        return False, None, "Session expired. Please sign in again."
+    except Exception:
+        return False, None, "Invalid session token."
+
+    if decoded.get("purpose") != "user_session":
+        return False, None, "Invalid token purpose for ATS session."
+
+    user_id = str(decoded.get("sub") or "").strip()
+    email = str(decoded.get("email") or "").strip()
+    tenant_id = str(decoded.get("tenantId") or "").strip()
+    if not user_id or not email or not tenant_id:
+        return False, None, "Session token is missing required user claims."
+
+    return (
+        True,
+        UserSessionClaims(
+            user_id=user_id,
+            email=email,
+            tenant_id=tenant_id,
+            full_name=str(decoded.get("fullName") or ""),
+            company_name=str(decoded.get("companyName") or ""),
+            iat=int(decoded.get("iat", 0)),
+            exp=int(decoded.get("exp", 0)),
+            jti=str(decoded.get("jti", "")),
+        ),
+        None,
+    )
+
+
+def require_user_bearer(request: Request) -> UserSessionClaims:
+    auth_header = request.headers.get("authorization")
+    if not auth_header or not auth_header.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Authentication required.")
+    token = auth_header[len("Bearer "):].strip()
+    valid, claims, error = verify_user_token(token)
+    if not valid or claims is None:
+        raise HTTPException(status_code=401, detail=error or "Authentication failed.")
+    return claims
 
 
 def issue_extension_token(
@@ -108,7 +224,10 @@ def verify_extension_token(
     except Exception:
         return False, None, "Unable to parse extension token payload."
 
-    purpose: ExtensionTokenPurpose = decoded.get("purpose") or "job_posting"
+    purpose = decoded.get("purpose") or "job_posting"
+    if purpose not in ("job_posting", "candidate_capture"):
+        return False, None, "Invalid extension token purpose."
+
     if purpose == "candidate_capture":
         if not decoded.get("sub") or not decoded.get("tenantId"):
             return False, None, "Capture token is missing required identity claims."
@@ -119,7 +238,7 @@ def verify_extension_token(
     claims = ExtensionTokenClaims(
         sub=str(decoded.get("sub", "")),
         tenant_id=str(decoded.get("tenantId", "")),
-        purpose=purpose,
+        purpose=purpose,  # type: ignore[arg-type]
         job_id=str(decoded.get("jobId", "")),
         board_id=str(decoded.get("boardId", "")),
         run_id=str(decoded.get("runId", "")),

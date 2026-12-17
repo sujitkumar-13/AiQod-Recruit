@@ -104,6 +104,15 @@ import { AtsApiService } from '../../core/services/ats-api.service';
                   class="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
                 />
               </div>
+              <div class="sm:col-span-2">
+                <label class="block font-semibold text-slate-700">Profile URL (optional)</label>
+                <input
+                  type="url"
+                  [(ngModel)]="profileUrl"
+                  placeholder="https://www.linkedin.com/in/..."
+                  class="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
+                />
+              </div>
             </div>
 
             <div>
@@ -200,6 +209,7 @@ export class CandidateCapturePreviewModalComponent implements OnChanges {
   fullName = '';
   email = '';
   phone = '';
+  profileUrl = '';
   currentTitle = '';
   skillsText = '';
   targetJobId = '';
@@ -211,6 +221,7 @@ export class CandidateCapturePreviewModalComponent implements OnChanges {
     this.fullName = this.draft.fullName;
     this.email = this.draft.email;
     this.phone = this.draft.phone;
+    this.profileUrl = this.draft.profileUrl;
     this.currentTitle = this.draft.currentTitle;
     this.skillsText = this.draft.skills.join(', ');
     this.targetJobId = this.defaultJobId || this.jobs[0]?.id || '';
@@ -276,7 +287,7 @@ export class CandidateCapturePreviewModalComponent implements OnChanges {
         fullName: this.fullName.trim(),
         email: this.email.trim() || null,
         phone: this.phone.trim() || null,
-        profileUrl: this.draft.profileUrl || null,
+        profileUrl: this.profileUrl.trim() || null,
         currentTitle: this.currentTitle.trim() || null,
         experienceSummary: this.draft.experienceSummary || null,
         skills,

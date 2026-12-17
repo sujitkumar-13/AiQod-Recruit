@@ -12,6 +12,7 @@ import {
 import {
   fetchAdapterApi,
   fetchBoardPayloadPreviewApi,
+  getStoredUserToken,
   recordFillTelemetryApi,
   updatePostingRunStatusApi,
 } from './ats-api.service';
@@ -196,7 +197,12 @@ export class ExtensionBridgeService {
         {
           source: 'TALONBRIDGE_ATS',
           type: 'ATS_PING',
-          payload: { type: 'ATS_PING', requestId, atsBaseUrl: window.location.origin },
+          payload: {
+            type: 'ATS_PING',
+            requestId,
+            atsBaseUrl: window.location.origin,
+            userToken: getStoredUserToken(),
+          },
         },
         window.location.origin
       );

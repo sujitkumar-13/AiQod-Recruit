@@ -42,6 +42,7 @@ export function validateAtsMessage(raw: unknown): AtsToExtensionMessage | null {
       type: 'ATS_PING',
       requestId: msg.requestId,
       atsBaseUrl: typeof msg.atsBaseUrl === 'string' ? msg.atsBaseUrl : undefined,
+      userToken: typeof msg.userToken === 'string' ? msg.userToken : null,
     };
   }
 

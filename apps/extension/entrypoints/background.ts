@@ -12,9 +12,11 @@ import { isSafeNavigationUrl, isTrustedAtsOrigin, validateAtsMessage } from '../
 import {
   loadActiveSession,
   loadLastAtsBaseUrl,
+  loadUserSessionToken,
   patchActiveSession,
   saveActiveSession,
   saveLastAtsBaseUrl,
+  saveUserSessionToken,
 } from '../lib/storage';
 import type { ActivePostingSession, ContentToBackgroundMessage } from '../lib/types';
 
@@ -183,6 +185,9 @@ export default defineBackground(() => {
       } else {
         await saveLastAtsBaseUrl(senderOrigin);
       }
+      if (msg.userToken !== undefined) {
+        await saveUserSessionToken(msg.userToken);
+      }
       const active = await loadActiveSession();
       return { ok: true, type: 'EXT_PONG', version: '0.2.0', activeSession: active };
     }
@@ -324,11 +329,12 @@ export default defineBackground(() => {
 
     if (raw && raw.type === 'CONTENT_REQUEST_CAPTURE_INIT') {
       void (async () => {
-        const baseUrl = (await loadLastAtsBaseUrl()) || 'http://localhost:3000';
-        const jobs = await fetchJobsForCapture(baseUrl);
+        const baseUrl = (await loadLastAtsBaseUrl()) || 'http://localhost:4200';
+        const userToken = await loadUserSessionToken();
+        const jobs = await fetchJobsForCapture(baseUrl, userToken);
         const msg = raw as Extract<ContentToBackgroundMessage, { type: 'CONTENT_REQUEST_CAPTURE_INIT' }>;
         const duplicate = msg.candidate
-          ? await checkCandidateDuplicate(baseUrl, msg.candidate).catch(() => null)
+          ? await checkCandidateDuplicate(baseUrl, msg.candidate, userToken).catch(() => null)
           : null;
         sendResponse({ ok: true, atsBaseUrl: baseUrl, jobs, duplicate });
       })().catch((err) => {
@@ -339,9 +345,10 @@ export default defineBackground(() => {
 
     if (raw && raw.type === 'CONTENT_CHECK_DUPLICATE') {
       void (async () => {
-        const baseUrl = (await loadLastAtsBaseUrl()) || 'http://localhost:3000';
+        const baseUrl = (await loadLastAtsBaseUrl()) || 'http://localhost:4200';
+        const userToken = await loadUserSessionToken();
         const msg = raw as Extract<ContentToBackgroundMessage, { type: 'CONTENT_CHECK_DUPLICATE' }>;
-        const duplicate = await checkCandidateDuplicate(baseUrl, msg.candidate);
+        const duplicate = await checkCandidateDuplicate(baseUrl, msg.candidate, userToken);
         sendResponse({ ok: true, duplicate });
       })().catch((err) => {
         sendResponse({ ok: false, error: err instanceof Error ? err.message : 'Duplicate check failed.' });
@@ -351,9 +358,10 @@ export default defineBackground(() => {
 
     if (raw && raw.type === 'CONTENT_SAVE_CANDIDATE') {
       void (async () => {
-        const baseUrl = (await loadLastAtsBaseUrl()) || 'http://localhost:3000';
+        const baseUrl = (await loadLastAtsBaseUrl()) || 'http://localhost:4200';
+        const userToken = await loadUserSessionToken();
         const msg = raw as Extract<ContentToBackgroundMessage, { type: 'CONTENT_SAVE_CANDIDATE' }>;
-        const { token } = await issueCaptureSessionToken(baseUrl);
+        const { token } = await issueCaptureSessionToken(baseUrl, userToken);
         const { status, body } = await submitCandidateCapture(baseUrl, token, msg.payload);
         sendResponse({
           ok: status >= 200 && status < 300,

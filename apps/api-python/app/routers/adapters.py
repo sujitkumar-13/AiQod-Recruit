@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from ..core.adapters import get_board_adapter, list_board_adapters
 from ..core.payload_mapper import sanitize_text
-from ..core.security import contains_forbidden_credential_keys
+from ..core.security import (
+    UserSessionClaims,
+    contains_forbidden_credential_keys,
+    require_user_bearer,
+)
 from ..models.schemas import BoardSessionStatus, to_api_dict
 from ..storage.base import AtsStore
 
@@ -25,12 +29,16 @@ def create_adapters_router(store: AtsStore) -> APIRouter:
         return {"adapter": to_api_dict(adapter)}
 
     @router.get("/api/board-sessions")
-    async def list_sessions():
-        sessions = await store.list_board_sessions()
+    async def list_sessions(user: UserSessionClaims = Depends(require_user_bearer)):
+        sessions = await store.list_board_sessions(tenant_id=user.tenant_id)
         return {"sessions": {k: to_api_dict(v) for k, v in sessions.items()}}
 
     @router.post("/api/board-sessions/{board_id}")
-    async def upsert_session(board_id: str, request: Request):
+    async def upsert_session(
+        board_id: str,
+        request: Request,
+        user: UserSessionClaims = Depends(require_user_bearer),
+    ):
         adapter = get_board_adapter(board_id)
         if not adapter or not adapter.enabled:
             raise HTTPException(
@@ -53,7 +61,7 @@ def create_adapters_router(store: AtsStore) -> APIRouter:
         if is_auth and isinstance(raw_label, str) and raw_label.strip():
             account_label = sanitize_text(raw_label)
         elif is_auth:
-            account_label = "recruiter@aetheris.example.com"
+            account_label = user.email
         else:
             account_label = None
 
@@ -64,6 +72,7 @@ def create_adapters_router(store: AtsStore) -> APIRouter:
 
         updated = BoardSessionStatus(
             board_id=adapter.board_id,
+            tenant_id=user.tenant_id,
             is_authenticated=is_auth,
             account_label=account_label,
             verified_at=verified_at,

@@ -117,11 +117,13 @@ export async function postFillTelemetry(params: {
   });
 }
 
-export async function fetchJobsForCapture(baseUrl: string) {
+export async function fetchJobsForCapture(baseUrl: string, userToken?: string | null) {
   const origin = assertSafeBaseUrl(baseUrl);
-  const res = await fetch(`${origin}/api/jobs`);
+  const res = await fetch(`${origin}/api/jobs`, {
+    headers: userToken ? { Authorization: `Bearer ${userToken}` } : {},
+  });
   if (!res.ok) {
-    throw new Error(`Failed to fetch ATS jobs (${res.status}).`);
+    throw new Error(`Failed to fetch ATS jobs (${res.status}). Sign in to the ATS web app first.`);
   }
   const data = (await res.json()) as {
     jobs: Array<{ id: string; code: string; title: string; status: string }>;
@@ -129,11 +131,14 @@ export async function fetchJobsForCapture(baseUrl: string) {
   return data.jobs;
 }
 
-export async function issueCaptureSessionToken(baseUrl: string) {
+export async function issueCaptureSessionToken(baseUrl: string, userToken?: string | null) {
   const origin = assertSafeBaseUrl(baseUrl);
   const res = await fetch(`${origin}/api/auth/capture-token`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(userToken ? { Authorization: `Bearer ${userToken}` } : {}),
+    },
     body: JSON.stringify({}),
   });
   if (!res.ok) {
@@ -144,12 +149,16 @@ export async function issueCaptureSessionToken(baseUrl: string) {
 
 export async function checkCandidateDuplicate(
   baseUrl: string,
-  candidate: { fullName?: string; email?: string; phone?: string; profileUrl?: string }
+  candidate: { fullName?: string; email?: string; phone?: string; profileUrl?: string },
+  userToken?: string | null
 ) {
   const origin = assertSafeBaseUrl(baseUrl);
   const res = await fetch(`${origin}/api/candidates/check-duplicate`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(userToken ? { Authorization: `Bearer ${userToken}` } : {}),
+    },
     body: JSON.stringify(candidate),
   });
   if (!res.ok) {

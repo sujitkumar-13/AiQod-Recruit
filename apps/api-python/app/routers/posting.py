@@ -9,8 +9,10 @@ from ..core.adapters import get_board_adapter
 from ..core.payload_mapper import sanitize_text
 from ..core.security import (
     ExtensionTokenClaims,
+    UserSessionClaims,
     is_safe_published_url,
     require_extension_bearer,
+    require_user_bearer,
 )
 from ..models.schemas import (
     FailedFieldTelemetry,
@@ -28,12 +30,14 @@ def create_posting_router(store: AtsStore) -> APIRouter:
 
     @router.get("/api/posting-runs")
     async def list_runs(
+        user: UserSessionClaims = Depends(require_user_bearer),
         job_id: Optional[str] = Query(default=None, alias="jobId"),
         board_id: Optional[str] = Query(default=None, alias="boardId"),
         status: Optional[str] = Query(default=None),
         q: Optional[str] = Query(default=None),
     ):
         runs = await store.list_posting_runs(
+            tenant_id=user.tenant_id,
             job_id=job_id,
             board_id=board_id,
             status=status,
@@ -74,12 +78,12 @@ def create_posting_router(store: AtsStore) -> APIRouter:
                     detail="Published URL must use http, https, or sandbox route.",
                 )
 
-        job = await store.get_job(job_id)
+        job = await store.get_job(job_id, tenant_id=claims.tenant_id)
         adapter = get_board_adapter(str(board_id))
         if not job or not adapter:
             raise HTTPException(status_code=404, detail="Job or board adapter not found.")
 
-        existing = await store.get_posting_run(str(run_id))
+        existing = await store.get_posting_run(str(run_id), tenant_id=claims.tenant_id)
         if existing and existing.status == "published" and status_val != "published":
             raise HTTPException(
                 status_code=409,
@@ -130,6 +134,7 @@ def create_posting_router(store: AtsStore) -> APIRouter:
 
         updated_run = PostingRun(
             run_id=str(run_id),
+            tenant_id=claims.tenant_id,
             job_id=job.id,
             job_title=job.title,
             board_id=adapter.board_id,
@@ -186,6 +191,7 @@ def create_posting_router(store: AtsStore) -> APIRouter:
 
         event = FillTelemetryEvent(
             id=f"tel-{uuid.uuid4().hex[:8]}",
+            tenant_id=claims.tenant_id,
             run_id=str(run_id),
             job_id=claims.job_id,
             board_id=str(board_id),
@@ -200,8 +206,8 @@ def create_posting_router(store: AtsStore) -> APIRouter:
         return {"event": to_api_dict(event)}
 
     @router.get("/api/telemetry/fill-run")
-    async def list_telemetry():
-        events = await store.list_telemetry()
+    async def list_telemetry(user: UserSessionClaims = Depends(require_user_bearer)):
+        events = await store.list_telemetry(tenant_id=user.tenant_id)
         return {"events": [to_api_dict(e) for e in events]}
 
     return router

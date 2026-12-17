@@ -65,6 +65,26 @@ export async function clearActiveSession(area?: SessionStorageAdapter): Promise<
 }
 
 const LAST_ATS_URL_KEY = 'talonbridge_last_ats_url';
+const USER_SESSION_TOKEN_KEY = 'talonbridge_user_session_token';
+
+export async function saveUserSessionToken(
+  token: string | null,
+  area?: SessionStorageAdapter
+): Promise<void> {
+  const storage = getStorageArea(area);
+  if (token) {
+    await storage.set({ [USER_SESSION_TOKEN_KEY]: token });
+  } else {
+    await storage.remove(USER_SESSION_TOKEN_KEY);
+  }
+}
+
+export async function loadUserSessionToken(area?: SessionStorageAdapter): Promise<string | null> {
+  const storage = getStorageArea(area);
+  const data = await storage.get(USER_SESSION_TOKEN_KEY);
+  const val = data[USER_SESSION_TOKEN_KEY];
+  return typeof val === 'string' && val ? val : null;
+}
 
 export async function saveLastAtsBaseUrl(
   baseUrl: string,

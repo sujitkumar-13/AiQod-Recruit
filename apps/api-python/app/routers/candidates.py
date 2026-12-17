@@ -11,9 +11,11 @@ from ..core.email_parser import parse_application_email
 from ..core.payload_mapper import sanitize_text
 from ..core.security import (
     ExtensionTokenClaims,
+    UserSessionClaims,
     contains_forbidden_credential_keys,
     is_safe_http_url,
     require_capture_bearer,
+    require_user_bearer,
 )
 from ..models.schemas import (
     CANDIDATE_STAGES,
@@ -38,6 +40,7 @@ def create_candidates_router(store: AtsStore) -> APIRouter:
 
     async def _save_candidate_with_duplicate_resolution(
         *,
+        tenant_id: str,
         full_name: str,
         email: Optional[str],
         phone: Optional[str],
@@ -54,7 +57,7 @@ def create_candidates_router(store: AtsStore) -> APIRouter:
         note_action: Literal["captured", "email_imported"],
         note_summary_prefix: str,
     ) -> Tuple[bool, int, Dict[str, Any]]:
-        existing_candidates = await store.list_candidates()
+        existing_candidates = await store.list_candidates(tenant_id=tenant_id)
         duplicate: DuplicateCheckResult = detect_candidate_duplicate(
             full_name=full_name,
             email=email,
@@ -128,6 +131,7 @@ def create_candidates_router(store: AtsStore) -> APIRouter:
 
                 updated_candidate = CandidateRecord(
                     id=matched.id,
+                    tenant_id=matched.tenant_id,
                     full_name=matched.full_name or full_name,
                     email=matched.email if matched.email is not None else email,
                     phone=matched.phone if matched.phone is not None else phone,
@@ -163,6 +167,7 @@ def create_candidates_router(store: AtsStore) -> APIRouter:
 
         new_candidate = CandidateRecord(
             id=f"cand-{uuid.uuid4().hex[:8]}",
+            tenant_id=tenant_id,
             full_name=full_name,
             email=email,
             phone=phone,
@@ -207,12 +212,14 @@ def create_candidates_router(store: AtsStore) -> APIRouter:
 
     @router.get("/api/candidates")
     async def list_candidates(
+        user: UserSessionClaims = Depends(require_user_bearer),
         job_id: Optional[str] = Query(default=None, alias="jobId"),
         stage: Optional[str] = Query(default=None),
         source: Optional[str] = Query(default=None),
         q: Optional[str] = Query(default=None),
     ):
         candidates = await store.list_candidates(
+            tenant_id=user.tenant_id,
             job_id=job_id,
             stage=stage,
             source=source,
@@ -221,12 +228,15 @@ def create_candidates_router(store: AtsStore) -> APIRouter:
         return {"candidates": [to_api_dict(c) for c in candidates]}
 
     @router.post("/api/candidates/check-duplicate")
-    async def check_duplicate(request: Request):
+    async def check_duplicate(
+        request: Request,
+        user: UserSessionClaims = Depends(require_user_bearer),
+    ):
         body = await request.json()
         if not isinstance(body, dict):
             raise HTTPException(status_code=400, detail="Request body must be a JSON object.")
 
-        existing = await store.list_candidates()
+        existing = await store.list_candidates(tenant_id=user.tenant_id)
         result = detect_candidate_duplicate(
             full_name=body.get("fullName") if isinstance(body.get("fullName"), str) else None,
             email=body.get("email") if isinstance(body.get("email"), str) else None,
@@ -238,7 +248,7 @@ def create_candidates_router(store: AtsStore) -> APIRouter:
 
     async def _handle_candidate_capture(
         request: Request,
-        _claims: ExtensionTokenClaims,
+        claims: ExtensionTokenClaims,
     ) -> JSONResponse:
         body = await request.json()
         if not isinstance(body, dict):
@@ -285,7 +295,7 @@ def create_candidates_router(store: AtsStore) -> APIRouter:
         if not job_id:
             raise HTTPException(status_code=400, detail="Target jobId is required.")
 
-        job = await store.get_job(job_id)
+        job = await store.get_job(job_id, tenant_id=claims.tenant_id)
         if not job:
             raise HTTPException(status_code=404, detail="Selected job requisition was not found.")
 
@@ -342,6 +352,7 @@ def create_candidates_router(store: AtsStore) -> APIRouter:
             raise HTTPException(status_code=400, detail="Invalid duplicate resolution option.")
 
         ok, status_code, data = await _save_candidate_with_duplicate_resolution(
+            tenant_id=claims.tenant_id,
             full_name=full_name,
             email=email,
             phone=phone,
@@ -397,12 +408,15 @@ def create_candidates_router(store: AtsStore) -> APIRouter:
         return await _handle_candidate_capture(request, claims)
 
     @router.get("/api/candidates/email-imports")
-    async def list_email_imports():
-        logs = await store.list_email_imports()
+    async def list_email_imports(user: UserSessionClaims = Depends(require_user_bearer)):
+        logs = await store.list_email_imports(tenant_id=user.tenant_id)
         return {"logs": [to_api_dict(item) for item in logs]}
 
     @router.post("/api/candidates/import-email")
-    async def import_candidate_email(request: Request):
+    async def import_candidate_email(
+        request: Request,
+        user: UserSessionClaims = Depends(require_user_bearer),
+    ):
         body = await request.json()
         if not isinstance(body, dict):
             raise HTTPException(status_code=400, detail="Request body must be a JSON object.")
@@ -413,7 +427,7 @@ def create_candidates_router(store: AtsStore) -> APIRouter:
                 detail="Email credentials cannot be submitted to inbound parser.",
             )
 
-        jobs = await store.list_jobs()
+        jobs = await store.list_jobs(tenant_id=user.tenant_id)
         raw_att = body.get("attachment")
         attachment_obj = (
             ResumeUploadPayload(
@@ -441,12 +455,17 @@ def create_candidates_router(store: AtsStore) -> APIRouter:
             if isinstance(raw_job_id, str) and raw_job_id.strip()
             else parsed.matched_job_id
         )
-        job = await store.get_job(target_job_id) if target_job_id else None
+        job = (
+            await store.get_job(target_job_id, tenant_id=user.tenant_id)
+            if target_job_id
+            else None
+        )
         now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
         if not job:
             log = EmailImportLog(
                 id=f"eml-{uuid.uuid4().hex[:8]}",
+                tenant_id=user.tenant_id,
                 sender_email=parsed.sender_email,
                 subject=parsed.subject,
                 matched_job_id=None,
@@ -477,6 +496,7 @@ def create_candidates_router(store: AtsStore) -> APIRouter:
         if len(candidate_name) < 2:
             log = EmailImportLog(
                 id=f"eml-{uuid.uuid4().hex[:8]}",
+                tenant_id=user.tenant_id,
                 sender_email=parsed.sender_email,
                 subject=parsed.subject,
                 matched_job_id=job.id,
@@ -514,6 +534,7 @@ def create_candidates_router(store: AtsStore) -> APIRouter:
         )
 
         ok, status_code, data = await _save_candidate_with_duplicate_resolution(
+            tenant_id=user.tenant_id,
             full_name=candidate_name,
             email=normalize_email(parsed.email),
             phone=sanitize_text(parsed.phone) if parsed.phone else None,
@@ -537,6 +558,7 @@ def create_candidates_router(store: AtsStore) -> APIRouter:
             first_cand_id = matches[0].get("candidateId") if matches else None
             log = EmailImportLog(
                 id=f"eml-{uuid.uuid4().hex[:8]}",
+                tenant_id=user.tenant_id,
                 sender_email=parsed.sender_email,
                 subject=parsed.subject,
                 matched_job_id=job.id,
@@ -563,6 +585,7 @@ def create_candidates_router(store: AtsStore) -> APIRouter:
         action: Literal["created", "updated"] = data["action"]
         log = EmailImportLog(
             id=f"eml-{uuid.uuid4().hex[:8]}",
+            tenant_id=user.tenant_id,
             sender_email=parsed.sender_email,
             subject=parsed.subject,
             matched_job_id=job.id,
@@ -573,7 +596,7 @@ def create_candidates_router(store: AtsStore) -> APIRouter:
             imported_at=now_iso,
             message=(
                 f'{"Merged into existing" if action == "updated" else "Created new"} '
-                f'candidate "{saved_cand.fullName if hasattr(saved_cand, "fullName") else saved_cand.full_name}" under {job.code}.'
+                f'candidate "{saved_cand.full_name}" under {job.code}.'
             ),
         )
         await store.record_email_import(log)
@@ -589,8 +612,12 @@ def create_candidates_router(store: AtsStore) -> APIRouter:
         )
 
     @router.patch("/api/candidates/{candidate_id}")
-    async def patch_candidate(candidate_id: str, request: Request):
-        existing = await store.get_candidate(candidate_id)
+    async def patch_candidate(
+        candidate_id: str,
+        request: Request,
+        user: UserSessionClaims = Depends(require_user_bearer),
+    ):
+        existing = await store.get_candidate(candidate_id, tenant_id=user.tenant_id)
         if not existing:
             raise HTTPException(status_code=404, detail="Candidate record not found.")
 
@@ -655,8 +682,11 @@ def create_candidates_router(store: AtsStore) -> APIRouter:
         return {"candidate": to_api_dict(next_cand)}
 
     @router.get("/api/candidates/{candidate_id}/resume")
-    async def download_resume(candidate_id: str):
-        candidate = await store.get_candidate(candidate_id)
+    async def download_resume(
+        candidate_id: str,
+        user: UserSessionClaims = Depends(require_user_bearer),
+    ):
+        candidate = await store.get_candidate(candidate_id, tenant_id=user.tenant_id)
         if not candidate or not candidate.resume:
             raise HTTPException(status_code=404, detail="Candidate resume not found.")
 

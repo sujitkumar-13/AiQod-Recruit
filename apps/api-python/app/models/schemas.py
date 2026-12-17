@@ -103,8 +103,28 @@ class RecruiterContact(CamelModel):
     phone: Optional[str] = None
 
 
+class UserAccount(CamelModel):
+    id: str
+    email: str
+    full_name: str
+    company_name: str
+    tenant_id: str
+    password_hash: str
+    created_at: str
+
+
+class UserPublic(CamelModel):
+    id: str
+    email: str
+    full_name: str
+    company_name: str
+    tenant_id: str
+    created_at: str
+
+
 class JobRequisition(CamelModel):
     id: str
+    tenant_id: str = "tenant-default"
     code: str
     title: str
     company_name: str
@@ -121,7 +141,8 @@ class JobRequisition(CamelModel):
     description: str
     application_base_url: str
     recruiter_contact: RecruiterContact
-    status: Literal["Open", "Draft", "Paused"]
+    board_details: Optional[Dict[str, str]] = None
+    status: Literal["Open", "Draft", "Paused", "Closed"]
     created_at: str
     updated_at: str
 
@@ -176,10 +197,11 @@ class BoardAdapterConfig(CamelModel):
 
 class BoardSessionStatus(CamelModel):
     board_id: str
+    tenant_id: str = "tenant-default"
     is_authenticated: bool
     account_label: Optional[str] = None
     verified_at: Optional[str] = None
-    mode: Literal["sandbox", "extension"] = "sandbox"
+    mode: Literal["sandbox", "extension"] = "extension"
 
 
 class MissingFieldIssue(CamelModel):
@@ -216,6 +238,7 @@ class UnfilledFieldReport(CamelModel):
 
 class PostingRun(CamelModel):
     run_id: str
+    tenant_id: str = "tenant-default"
     job_id: str
     job_title: str
     board_id: str
@@ -237,6 +260,7 @@ class FailedFieldTelemetry(CamelModel):
 
 class FillTelemetryEvent(CamelModel):
     id: str
+    tenant_id: str = "tenant-default"
     run_id: str
     job_id: str
     board_id: str
@@ -281,6 +305,7 @@ class CandidateActivityNote(CamelModel):
 
 class CandidateRecord(CamelModel):
     id: str
+    tenant_id: str = "tenant-default"
     full_name: str
     email: Optional[str] = None
     phone: Optional[str] = None
@@ -314,6 +339,7 @@ class DuplicateCheckResult(CamelModel):
 
 class EmailImportLog(CamelModel):
     id: str
+    tenant_id: str = "tenant-default"
     sender_email: str
     subject: str
     matched_job_id: Optional[str] = None
@@ -343,6 +369,7 @@ class ParsedApplicationEmail(CamelModel):
 
 
 class AtsDatabaseState(CamelModel):
+    users: List[UserAccount] = Field(default_factory=list)
     jobs: List[JobRequisition] = Field(default_factory=list)
     posting_runs: List[PostingRun] = Field(default_factory=list)
     telemetry: List[FillTelemetryEvent] = Field(default_factory=list)
