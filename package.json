@@ -1,0 +1,27 @@
+{
+  "name": "yourats-monorepo",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:api": "cd apps/api-python && .venv/bin/uvicorn app.main:app --reload --port 8000",
+    "dev:web": "npm --workspace=@yourats/web-angular run dev",
+    "dev:ext": "npm --workspace=@yourats/extension run dev",
+    "build:web": "npm --workspace=@yourats/web-angular run build",
+    "build:ext": "npm --workspace=@yourats/extension run build",
+    "build": "npm run build:web && npm run build:ext",
+    "start": "cd apps/api-python && NODE_ENV=production .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000",
+    "lint": "npm --workspace=@yourats/web-angular run lint && npm --workspace=@yourats/extension run compile",
+    "test": "vitest run",
+    "test:python": "cd apps/api-python && .venv/bin/pytest"
+  },
+  "devDependencies": {
+    "jsdom": "^26.1.0",
+    "typescript": "^5.7.2",
+    "vitest": "^3.1.1"
+  }
+}

@@ -1,0 +1,9 @@
+[project]
+name = "yourats-api-python"
+version = "1.0.0"
+description = "FastAPI backend for AiQod Recruit ATS + Chrome Extension (MongoDB-ready)"
+requires-python = ">=3.9"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

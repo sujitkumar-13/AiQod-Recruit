@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "noEmit": true,
+    "paths": {
+      "@yourats/shared": ["../../packages/shared/src/index.ts"],
+      "@yourats/shared/*": ["../../packages/shared/src/*.ts"]
+    }
+  },
+  "include": [".wxt/types/**/*.d.ts", "entrypoints/**/*.ts", "entrypoints/**/*.tsx", "lib/**/*.ts"]
+}

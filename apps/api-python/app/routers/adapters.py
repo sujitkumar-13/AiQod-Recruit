@@ -1,0 +1,75 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from fastapi import APIRouter, HTTPException, Request
+
+from ..core.adapters import get_board_adapter, list_board_adapters
+from ..core.payload_mapper import sanitize_text
+from ..core.security import contains_forbidden_credential_keys
+from ..models.schemas import BoardSessionStatus, to_api_dict
+from ..storage.base import AtsStore
+
+
+def create_adapters_router(store: AtsStore) -> APIRouter:
+    router = APIRouter(tags=["adapters"])
+
+    @router.get("/api/adapters")
+    async def list_adapters():
+        return {"adapters": [to_api_dict(a) for a in list_board_adapters()]}
+
+    @router.get("/api/adapters/{board_id}")
+    async def get_adapter(board_id: str):
+        adapter = get_board_adapter(board_id)
+        if not adapter:
+            raise HTTPException(status_code=404, detail=f'Board adapter "{board_id}" was not found.')
+        return {"adapter": to_api_dict(adapter)}
+
+    @router.get("/api/board-sessions")
+    async def list_sessions():
+        sessions = await store.list_board_sessions()
+        return {"sessions": {k: to_api_dict(v) for k, v in sessions.items()}}
+
+    @router.post("/api/board-sessions/{board_id}")
+    async def upsert_session(board_id: str, request: Request):
+        adapter = get_board_adapter(board_id)
+        if not adapter or not adapter.enabled:
+            raise HTTPException(
+                status_code=404,
+                detail=f'Enabled board adapter "{board_id}" was not found.',
+            )
+
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise HTTPException(status_code=400, detail="Request body must be a JSON object.")
+
+        if contains_forbidden_credential_keys(body):
+            raise HTTPException(
+                status_code=400,
+                detail="Security policy forbids storing job board passwords, cookies, or credentials.",
+            )
+
+        is_auth = bool(body.get("isAuthenticated"))
+        raw_label = body.get("accountLabel")
+        if is_auth and isinstance(raw_label, str) and raw_label.strip():
+            account_label = sanitize_text(raw_label)
+        elif is_auth:
+            account_label = "recruiter@aetheris.example.com"
+        else:
+            account_label = None
+
+        verified_at = (
+            datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z") if is_auth else None
+        )
+        mode = "extension" if body.get("mode") == "extension" else "sandbox"
+
+        updated = BoardSessionStatus(
+            board_id=adapter.board_id,
+            is_authenticated=is_auth,
+            account_label=account_label,
+            verified_at=verified_at,
+            mode=mode,
+        )
+        saved = await store.upsert_board_session(updated)
+        return {"session": to_api_dict(saved)}
+
+    return router

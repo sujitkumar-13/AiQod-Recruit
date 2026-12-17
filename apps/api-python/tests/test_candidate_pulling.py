@@ -1,0 +1,103 @@
+from __future__ import annotations
+
+import base64
+from pathlib import Path
+from fastapi.testclient import TestClient
+
+from app.core.security import issue_extension_token
+from app.main import create_app
+from app.storage.json_store import LocalJsonStore
+
+
+def _make_client(tmp_path: Path) -> TestClient:
+    return TestClient(create_app(LocalJsonStore(tmp_path / "store.json")))
+
+
+def test_capture_token_scoping_resume_upload_and_deduplication(tmp_path: Path) -> None:
+    client = _make_client(tmp_path)
+
+    # Posting token cannot hit capture endpoint
+    posting_tok, _ = issue_extension_token(
+        user_email="r@aetheris.example.com",
+        tenant_id="t1",
+        job_id="job-101",
+        board_id="naukri-sandbox",
+        run_id="run-1",
+    )
+    forbidden = client.post(
+        "/api/candidates/capture",
+        headers={"Authorization": f"Bearer {posting_tok}"},
+        json={"fullName": "Priya Nair", "jobId": "job-101", "sourcePlatform": "naukri"},
+    )
+    assert forbidden.status_code == 403
+
+    cap_tok_res = client.post("/api/auth/capture-token", json={})
+    assert cap_tok_res.status_code == 201
+    cap_token = cap_tok_res.json()["token"]
+
+    resume_b64 = base64.b64encode(b"Sample PDF Resume Content").decode("ascii")
+    created = client.post(
+        "/candidates/capture",
+        headers={"Authorization": f"Bearer {cap_token}"},
+        json={
+            "fullName": "Priya Nair",
+            "email": "Priya.Nair@Example.com",
+            "phone": "+91-98765-43210",
+            "profileUrl": "https://www.naukri.com/profile/priya-nair/",
+            "skills": ["TypeScript", "Python"],
+            "sourcePlatform": "naukri",
+            "jobId": "job-101",
+            "stage": "Sourced",
+            "resume": {
+                "fileName": "../Priya_Resume.pdf",
+                "mimeType": "application/pdf",
+                "contentBase64": resume_b64,
+            },
+        },
+    )
+    assert created.status_code == 201
+    assert created.json()["action"] == "created"
+    cand_id = created.json()["candidate"]["id"]
+
+    dl = client.get(f"/api/candidates/{cand_id}/resume")
+    assert dl.status_code == 200
+    assert dl.content == b"Sample PDF Resume Content"
+
+    # Exact duplicate merges into job-102
+    merged = client.post(
+        "/api/candidates/capture",
+        headers={"Authorization": f"Bearer {cap_token}"},
+        json={
+            "fullName": "Priya Nair",
+            "email": "priya.nair@example.com",
+            "skills": ["FastAPI"],
+            "sourcePlatform": "linkedin",
+            "jobId": "job-102",
+            "stage": "Applied",
+        },
+    )
+    assert merged.status_code == 200
+    assert merged.json()["action"] == "updated"
+    assert "FastAPI" in merged.json()["candidate"]["skills"]
+
+
+def test_inbound_email_parsing_and_duplicate_conflict(tmp_path: Path) -> None:
+    client = _make_client(tmp_path)
+    raw_eml = (
+        "From: Naukri Alerts <notifications@naukri.com>\n"
+        "Subject: New Application for REQ-2026-014 - Senior Full-Stack Engineer (Platform)\n\n"
+        "Candidate Name: Kavya Srinivasan\n"
+        "Candidate Email: kavya@example.com\n"
+        "Phone: +91-98450-11223\n"
+        "Skills: Python, Angular, MongoDB\n"
+    )
+    res = client.post("/api/candidates/import-email", json={"rawEmail": raw_eml})
+    assert res.status_code == 201
+    assert res.json()["action"] == "created"
+    assert res.json()["candidate"]["fullName"] == "Kavya Srinivasan"
+
+    # Different name with same email triggers 409 conflict
+    conflict_eml = raw_eml.replace("Kavya Srinivasan", "Kavya S. Different")
+    conflict = client.post("/api/candidates/import-email", json={"rawEmail": conflict_eml})
+    assert conflict.status_code == 409
+    assert conflict.json()["resolutionRequired"] is True
