@@ -13,12 +13,43 @@ import { isTrustedAtsOrigin } from '../lib/messaging';
 import type { BackgroundToContentMessage } from '../lib/types';
 
 let activePublishObserver: MutationObserver | null = null;
+let activeStepObserver: MutationObserver | null = null;
+let activeFillContext: {
+  runId: string;
+  adapter: BoardAdapterConfig;
+  mappedValues: Record<string, string>;
+} | null = null;
+let lastFilledStepSignature = '';
+let stepFillTimer: ReturnType<typeof setTimeout> | null = null;
+
+function computeStepSignature(): string {
+  const heading = (document.querySelector('h1, h2')?.textContent || '').trim().slice(0, 80);
+  return `${window.location.pathname}${window.location.search}::${heading}`;
+}
+
+function unmountFillStepButton(): void {
+  document.getElementById('aiqod-fill-step-host')?.remove();
+}
+
+function stopStepObserver(): void {
+  if (stepFillTimer) {
+    clearTimeout(stepFillTimer);
+    stepFillTimer = null;
+  }
+  if (activeStepObserver) {
+    activeStepObserver.disconnect();
+    activeStepObserver = null;
+  }
+}
 
 function stopPublishObserver(): void {
   if (activePublishObserver) {
     activePublishObserver.disconnect();
     activePublishObserver = null;
   }
+  stopStepObserver();
+  unmountFillStepButton();
+  activeFillContext = null;
 }
 
 function observeManualPublish(runId: string, adapter: BoardAdapterConfig): void {
@@ -376,6 +407,97 @@ function mountSaveToAtsButton(): void {
   document.body?.appendChild(host);
 }
 
+async function executeFillOnCurrentStep(): Promise<{ ok: boolean; state: string }> {
+  if (!activeFillContext) {
+    return { ok: false, state: 'no_context' };
+  }
+  const { runId, adapter, mappedValues } = activeFillContext;
+  const loginState = detectLoginState(document, window.location.href, adapter);
+  if (loginState === 'unauthenticated') {
+    await chrome.runtime.sendMessage({
+      type: 'CONTENT_LOGIN_REQUIRED',
+      runId,
+    });
+    return { ok: true, state: 'waiting_for_login' };
+  }
+
+  lastFilledStepSignature = computeStepSignature();
+  const result = await fillFormWithAdapter(document, adapter, mappedValues);
+  await chrome.runtime.sendMessage({
+    type: 'CONTENT_FILL_RESULT',
+    runId,
+    filledFields: result.filledFields,
+    unfilledFields: result.unfilledFields,
+    durationMs: result.durationMs,
+    totalFields: adapter.fieldMappings.length,
+  });
+
+  return { ok: true, state: 'ready_for_review' };
+}
+
+function mountFillStepButton(): void {
+  if (isTrustedAtsOrigin(window.location.origin)) return;
+  if (!activeFillContext || document.getElementById('aiqod-fill-step-host')) return;
+
+  const host = document.createElement('div');
+  host.id = 'aiqod-fill-step-host';
+  Object.assign(host.style, {
+    position: 'fixed',
+    bottom: '24px',
+    left: '24px',
+    zIndex: '2147483646',
+  });
+
+  const shadow = host.attachShadow({ mode: 'open' });
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.textContent = 'Fill Current Step';
+  Object.assign(btn.style, {
+    background: '#0f172a',
+    color: '#ffffff',
+    border: '1px solid rgba(255,255,255,0.2)',
+    borderRadius: '10px',
+    padding: '10px 16px',
+    fontSize: '12px',
+    fontWeight: '600',
+    boxShadow: '0 10px 25px rgba(15, 23, 42, 0.28)',
+    cursor: 'pointer',
+    fontFamily: 'system-ui, -apple-system, Segoe UI, Roboto, sans-serif',
+  });
+  btn.onclick = () => {
+    btn.textContent = 'Filling...';
+    void executeFillOnCurrentStep().finally(() => {
+      btn.textContent = 'Fill Current Step';
+    });
+  };
+
+  shadow.appendChild(btn);
+  document.body?.appendChild(host);
+}
+
+function observeWizardStepTransitions(): void {
+  stopStepObserver();
+  if (!document.body || !activeFillContext) return;
+
+  activeStepObserver = new MutationObserver(() => {
+    if (!activeFillContext) return;
+    const nextSig = computeStepSignature();
+    if (nextSig === lastFilledStepSignature) return;
+    if (stepFillTimer) clearTimeout(stepFillTimer);
+    stepFillTimer = setTimeout(() => {
+      if (!activeFillContext) return;
+      const settledSig = computeStepSignature();
+      if (settledSig === lastFilledStepSignature) return;
+      if (detectLoginState(document, window.location.href, activeFillContext.adapter) === 'unauthenticated') {
+        return;
+      }
+      void executeFillOnCurrentStep();
+    }, 550);
+  });
+
+  activeStepObserver.observe(document.body, { childList: true, subtree: true });
+}
+
 export default defineContentScript({
   matches: [
     'http://localhost:4200/*',
@@ -386,11 +508,10 @@ export default defineContentScript({
     'http://127.0.0.1:3000/*',
     'https://www.linkedin.com/*',
     'https://*.naukri.com/*',
-    'https://employers.indeed.com/*',
-    'https://*.indeed.com/*',
     'https://unstop.com/*',
     'https://internshala.com/*',
-    'https://*.hiremee.co.in/*',
+    'https://wellfound.com/*',
+    'https://*.wellfound.com/*',
     'https://*.run.app/*',
   ],
   runAt: 'document_idle',
@@ -467,6 +588,13 @@ export default defineContentScript({
             return;
           }
 
+          activeFillContext = {
+            runId: message.runId,
+            adapter,
+            mappedValues: message.mappedValues,
+          };
+          mountFillStepButton();
+
           const ready = await waitForFormReady(document, adapter);
           if (!ready) {
             await chrome.runtime.sendMessage({
@@ -478,18 +606,10 @@ export default defineContentScript({
             return;
           }
 
-          const result = await fillFormWithAdapter(document, adapter, message.mappedValues);
-          await chrome.runtime.sendMessage({
-            type: 'CONTENT_FILL_RESULT',
-            runId: message.runId,
-            filledFields: result.filledFields,
-            unfilledFields: result.unfilledFields,
-            durationMs: result.durationMs,
-            totalFields: adapter.fieldMappings.length,
-          });
-
+          const stepRes = await executeFillOnCurrentStep();
           observeManualPublish(message.runId, adapter);
-          sendResponse({ ok: true, state: 'ready_for_review' });
+          observeWizardStepTransitions();
+          sendResponse(stepRes);
         })();
         return true;
       }

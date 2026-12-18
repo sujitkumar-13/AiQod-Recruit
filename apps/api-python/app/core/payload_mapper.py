@@ -127,6 +127,9 @@ def build_board_payload(job: JobRequisition, adapter: BoardAdapterConfig) -> Boa
     for rule in adapter.field_mappings:
         raw_val = _read_nested_value(job_dict, rule.ats_field)
         transformed = _transform_field_value(raw_val, rule, adapter.board_id)
+        if not transformed and rule.default_value:
+            fallback = sanitize_text(rule.default_value)
+            transformed = fallback if fallback else None
 
         if not transformed:
             if rule.required:

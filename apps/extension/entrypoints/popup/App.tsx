@@ -77,7 +77,7 @@ export default function PopupApp() {
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
           <span style={{ color: '#475569' }}>Supported Boards</span>
-          <strong>6 Adapters · 5 Capture</strong>
+          <strong>5 Boards (LinkedIn, Naukri, Unstop, Internshala, Wellfound)</strong>
         </div>
       </div>
 
@@ -161,7 +161,7 @@ export default function PopupApp() {
             cursor: session ? 'pointer' : 'not-allowed',
           }}
         >
-          Retry Fill
+          {session ? 'Fill Current Step' : 'No Active Run'}
         </button>
       </div>
     </div>

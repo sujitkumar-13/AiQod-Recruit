@@ -136,10 +136,24 @@ def test_rejects_incomplete_job_and_disabled_board(tmp_path: Path) -> None:
     assert len(res.json()["missingRequiredFields"]) > 0
 
     complete_job = _create_sample_job(client, headers, salary_range="default")
+    missing_board = client.post(
+        "/api/auth/extension-token",
+        headers=headers,
+        json={"jobId": complete_job["id"], "boardId": "indeed"},
+    )
+    assert missing_board.status_code == 404
+
+    disable_res = client.put(
+        "/api/adapters/wellfound",
+        headers=headers,
+        json={"enabled": False},
+    )
+    assert disable_res.status_code == 200
+
     res2 = client.post(
         "/api/auth/extension-token",
         headers=headers,
-        json={"jobId": complete_job["id"], "boardId": "linkedin"},
+        json={"jobId": complete_job["id"], "boardId": "wellfound"},
     )
     assert res2.status_code == 400
 
@@ -288,3 +302,17 @@ def test_adapter_update_and_telemetry_alerts(tmp_path: Path) -> None:
     naukri_alert = next(a for a in alerts if a["boardId"] == "naukri")
     assert naukri_alert["needsAttention"] is True
     assert naukri_alert["failureRate"] >= 0.2
+
+    adapters_res = client.get("/api/adapters")
+    assert adapters_res.status_code == 200
+    board_ids = [a["boardId"] for a in adapters_res.json()["adapters"]]
+    assert board_ids == ["linkedin", "naukri", "unstop", "internshala", "wellfound"]
+    assert all(a["enabled"] is True for a in adapters_res.json()["adapters"])
+
+    wellfound_payload = client.get(f"/api/jobs/{job['id']}/board-payload?board=wellfound", headers=headers)
+    assert wellfound_payload.status_code == 200
+    assert wellfound_payload.json()["isValidForLaunch"] is True
+
+    linkedin_payload = client.get(f"/api/jobs/{job['id']}/board-payload?board=linkedin", headers=headers)
+    assert linkedin_payload.status_code == 200
+    assert linkedin_payload.json()["isValidForLaunch"] is True

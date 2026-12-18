@@ -94,12 +94,33 @@ class MongoAtsStore(AtsStore):
             await self.users_col.create_index("email", unique=True)
 
             await self.adapters_col.create_index("boardId", unique=True)
+            for retired_board_id in ("indeed", "hiremee"):
+                await self.adapters_col.delete_one({"boardId": retired_board_id})
             for default_adapter in list_board_adapters():
-                await self.adapters_col.update_one(
-                    {"boardId": default_adapter.board_id},
-                    {"$setOnInsert": default_adapter.model_dump(by_alias=True)},
-                    upsert=True,
+                existing_adapter = await self.adapters_col.find_one(
+                    {"boardId": default_adapter.board_id}, {"_id": 0}
                 )
+                if existing_adapter is None:
+                    await self.adapters_col.update_one(
+                        {"boardId": default_adapter.board_id},
+                        {"$setOnInsert": default_adapter.model_dump(by_alias=True)},
+                        upsert=True,
+                    )
+                else:
+                    stored_ver = tuple(
+                        int(p) if p.isdigit() else 0
+                        for p in str(existing_adapter.get("version") or "0.0.0").split(".")
+                    )
+                    default_ver = tuple(
+                        int(p) if p.isdigit() else 0
+                        for p in str(default_adapter.version).split(".")
+                    )
+                    if stored_ver < default_ver:
+                        await self.adapters_col.replace_one(
+                            {"boardId": default_adapter.board_id},
+                            default_adapter.model_dump(by_alias=True),
+                            upsert=True,
+                        )
 
             await self.jobs_col.create_index("id", unique=True)
             await self.jobs_col.create_index([("tenantId", 1), ("updatedAt", -1)])

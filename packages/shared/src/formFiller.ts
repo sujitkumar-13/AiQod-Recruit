@@ -238,21 +238,91 @@ function fillRichTextField(doc: Document, element: HTMLElement, htmlValue: strin
   return true;
 }
 
-function byLabel(doc: Document, labelText: string): Element | null {
-  const needle = labelText.trim().toLowerCase();
-  if (!needle) return null;
-  const labels = Array.from(doc.querySelectorAll('label'));
-  const matched = labels.find((lab) => lab.textContent?.trim().toLowerCase().includes(needle));
-  if (!matched) return null;
-  if (matched.htmlFor) {
-    const byFor = doc.getElementById(matched.htmlFor);
-    if (byFor) return byFor;
+function normalizeLabelText(raw: string | null | undefined): string {
+  return (raw ?? '')
+    .replace(/^[+•✓✔*\s]+/, '')
+    .replace(/[:*\s]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+function safeQuerySelector(doc: Document, selector: string): Element | null {
+  if (!selector || selector.startsWith('label:')) return null;
+  try {
+    return doc.querySelector(selector);
+  } catch {
+    return null;
   }
-  return (
-    matched.querySelector('input,textarea,select,[contenteditable]') ??
-    matched.parentElement?.querySelector('input,textarea,select,[contenteditable]') ??
-    null
+}
+
+function findControlInside(container: Element | null | undefined): Element | null {
+  if (!container) return null;
+  const directControl = container.querySelector(
+    'input:not([type="hidden"]):not([type="submit"]):not([type="button"]),textarea,select,[contenteditable="true"]'
   );
+  if (directControl) return directControl;
+
+  const choiceControl = container.querySelector(
+    '[role="radiogroup"],[role="group"],[role="checkbox"],[role="radio"],input[type="checkbox"],input[type="radio"]'
+  );
+  if (choiceControl) {
+    return choiceControl.closest('[role="radiogroup"],[role="group"],fieldset') ?? container;
+  }
+
+  const buttons = Array.from(container.querySelectorAll('button')).filter(
+    (b) => !isProtectedSubmitControl(b)
+  );
+  if (buttons.length > 0) {
+    return container;
+  }
+  return null;
+}
+
+function byLabel(doc: Document, labelText: string): Element | null {
+  const needle = normalizeLabelText(labelText);
+  if (!needle) return null;
+
+  const labels = Array.from(doc.querySelectorAll('label, legend'));
+  const matchedLabel =
+    labels.find((lab) => normalizeLabelText(lab.textContent) === needle) ??
+    labels.find((lab) => normalizeLabelText(lab.textContent).includes(needle));
+
+  if (matchedLabel) {
+    const htmlFor = (matchedLabel as HTMLLabelElement).htmlFor;
+    if (htmlFor) {
+      const byFor = doc.getElementById(htmlFor);
+      if (byFor) return byFor;
+    }
+    const insideLabel = findControlInside(matchedLabel);
+    if (insideLabel) return insideLabel;
+
+    let parent: Element | null = matchedLabel.parentElement;
+    for (let depth = 0; depth < 3 && parent && parent.tagName.toLowerCase() !== 'form'; depth += 1) {
+      const found = findControlInside(parent);
+      if (found) return found;
+      parent = parent.parentElement;
+    }
+  }
+
+  // Fallback for React/SPA wizards (e.g. Indeed) using heading/span/div labels above control groups
+  const headings = Array.from(doc.querySelectorAll('h1, h2, h3, h4, p, span, div'));
+  const matchedHeading = headings.find((el) => {
+    if (el.children.length > 2) return false;
+    const text = normalizeLabelText(el.textContent);
+    return text === needle || (text.length <= needle.length + 20 && text.includes(needle));
+  });
+
+  if (matchedHeading) {
+    let parent: Element | null = matchedHeading.parentElement;
+    for (let depth = 0; depth < 3 && parent && parent.tagName.toLowerCase() !== 'form'; depth += 1) {
+      const found = findControlInside(parent);
+      if (found) return found;
+      parent = parent.parentElement;
+    }
+  }
+
+  return null;
 }
 
 function resolveControlElement(doc: Document, rule: FieldMappingRule): Element | null {
@@ -260,9 +330,63 @@ function resolveControlElement(doc: Document, rule: FieldMappingRule): Element |
     const viaLabel = byLabel(doc, rule.selector.slice('label:'.length));
     if (viaLabel) return viaLabel;
   }
-  const direct = doc.querySelector(rule.selector);
+  const direct = safeQuerySelector(doc, rule.selector);
   if (direct) return direct;
   return byLabel(doc, rule.boardFieldLabel);
+}
+
+function isChoiceSelected(el: Element, doc: Document): boolean {
+  const HTMLInputEl = doc.defaultView?.HTMLInputElement ?? HTMLInputElement;
+  if (el instanceof HTMLInputEl && (el.type === 'checkbox' || el.type === 'radio')) {
+    return el.checked;
+  }
+  return (
+    el.getAttribute('aria-pressed') === 'true' ||
+    el.getAttribute('aria-checked') === 'true' ||
+    el.getAttribute('data-selected') === 'true'
+  );
+}
+
+function fillChoiceControl(doc: Document, target: Element, desiredValue: string): boolean {
+  const wantedParts = desiredValue
+    .split(',')
+    .map((p) => normalizeLabelText(p))
+    .filter(Boolean);
+  if (wantedParts.length === 0) return false;
+
+  const win = doc.defaultView;
+  const HTMLEl = win?.HTMLElement ?? HTMLElement;
+  const MouseEventCtor = win?.MouseEvent ?? MouseEvent;
+
+  const rawCandidates = Array.from(
+    target.querySelectorAll('button, [role="checkbox"], [role="radio"], input[type="checkbox"], input[type="radio"], label')
+  );
+  const candidates = (rawCandidates.length > 0 ? rawCandidates : [target]).filter(
+    (el) => !isProtectedSubmitControl(el)
+  );
+
+  let clickedCount = 0;
+  for (const wanted of wantedParts) {
+    const matched =
+      candidates.find((el) => normalizeLabelText(el.textContent || el.getAttribute('aria-label')) === wanted) ??
+      candidates.find((el) => {
+        const text = normalizeLabelText(el.textContent || el.getAttribute('aria-label'));
+        return Boolean(text && (text.includes(wanted) || wanted.includes(text)));
+      });
+
+    if (!matched) continue;
+    if (!isChoiceSelected(matched, doc)) {
+      if (matched instanceof HTMLEl) {
+        matched.click();
+      } else {
+        matched.dispatchEvent(new MouseEventCtor('click', { bubbles: true, cancelable: true }));
+      }
+      dispatchControlEvents(doc, matched, ['change']);
+    }
+    clickedCount += 1;
+  }
+
+  return clickedCount > 0;
 }
 
 function highlightPostControl(doc: Document): void {
@@ -286,57 +410,74 @@ async function applyRuleToDom(
   rule: FieldMappingRule,
   value: string
 ): Promise<{ ok: boolean; reason?: string }> {
-  const target = resolveControlElement(doc, rule);
-  if (!target) {
-    return { ok: false, reason: `Field control (${rule.selector}) was not found on the page.` };
-  }
-
-  if (isProtectedSubmitControl(target)) {
-    return { ok: false, reason: 'Blocked protected submit control.' };
-  }
-
-  const win = doc.defaultView;
-  const HTMLEl = win?.HTMLElement ?? HTMLElement;
-  const HTMLInputEl = win?.HTMLInputElement ?? HTMLInputElement;
-  const HTMLTextAreaEl = win?.HTMLTextAreaElement ?? HTMLTextAreaElement;
-  const HTMLSelectEl = win?.HTMLSelectElement ?? HTMLSelectElement;
-
-  let filled = false;
-  let failureReason = `Could not apply value to ${rule.boardFieldLabel}.`;
-
-  if (rule.type === 'text' && target instanceof HTMLInputEl) {
-    setNativeControlValue(target, value);
-    dispatchControlEvents(doc, target, ['input', 'change', 'blur']);
-    filled = true;
-  } else if (rule.type === 'textarea' && target instanceof HTMLTextAreaEl) {
-    setNativeControlValue(target, value);
-    dispatchControlEvents(doc, target, ['input', 'change', 'blur']);
-    filled = true;
-  } else if (rule.type === 'select' && target instanceof HTMLSelectEl) {
-    filled = fillSelectField(doc, target, value);
-    if (!filled) {
-      failureReason = `Dropdown option matching "${value}" was not found for ${rule.boardFieldLabel}.`;
+  try {
+    const target = resolveControlElement(doc, rule);
+    if (!target) {
+      return { ok: false, reason: `Field control (${rule.selector}) was not found on the page.` };
     }
-  } else if (rule.type === 'typeahead' && target instanceof HTMLInputEl) {
-    filled = await fillTypeaheadField(doc, target, value, rule.typeaheadOptionSelector);
-    if (!filled) {
-      failureReason = `No selectable suggestion matched "${value}" in ${rule.boardFieldLabel}.`;
-    }
-  } else if (rule.type === 'richtext' && target instanceof HTMLEl) {
-    filled = fillRichTextField(doc, target, value);
-    if (!filled) {
-      failureReason = `Rich-text editor target ${rule.selector} is not editable.`;
-    }
-  }
 
-  if (filled && target instanceof HTMLEl) {
-    target.setAttribute('data-ats-filled', 'true');
-    target.removeAttribute('data-ats-unfilled');
-  } else if (target instanceof HTMLEl) {
-    target.setAttribute('data-ats-unfilled', 'true');
-  }
+    if (isProtectedSubmitControl(target)) {
+      return { ok: false, reason: 'Blocked protected submit control.' };
+    }
 
-  return filled ? { ok: true } : { ok: false, reason: failureReason };
+    const win = doc.defaultView;
+    const HTMLEl = win?.HTMLElement ?? HTMLElement;
+    const HTMLInputEl = win?.HTMLInputElement ?? HTMLInputElement;
+    const HTMLTextAreaEl = win?.HTMLTextAreaElement ?? HTMLTextAreaElement;
+    const HTMLSelectEl = win?.HTMLSelectElement ?? HTMLSelectElement;
+
+    let filled = false;
+    let failureReason = `Could not apply value to ${rule.boardFieldLabel}.`;
+
+    if (rule.type === 'choice') {
+      filled = fillChoiceControl(doc, target, value);
+      if (!filled) {
+        failureReason = `No selectable choice matched "${value}" for ${rule.boardFieldLabel}.`;
+      }
+    } else if (rule.type === 'text' && target instanceof HTMLInputEl) {
+      setNativeControlValue(target, value);
+      dispatchControlEvents(doc, target, ['input', 'change', 'blur']);
+      filled = true;
+    } else if (rule.type === 'textarea' && target instanceof HTMLTextAreaEl) {
+      setNativeControlValue(target, value);
+      dispatchControlEvents(doc, target, ['input', 'change', 'blur']);
+      filled = true;
+    } else if (rule.type === 'select' && target instanceof HTMLSelectEl) {
+      filled = fillSelectField(doc, target, value);
+      if (!filled) {
+        failureReason = `Dropdown option matching "${value}" was not found for ${rule.boardFieldLabel}.`;
+      }
+    } else if (rule.type === 'select') {
+      filled = fillChoiceControl(doc, target, value);
+      if (!filled) {
+        failureReason = `Option matching "${value}" was not found for ${rule.boardFieldLabel}.`;
+      }
+    } else if (rule.type === 'typeahead' && target instanceof HTMLInputEl) {
+      filled = await fillTypeaheadField(doc, target, value, rule.typeaheadOptionSelector);
+      if (!filled) {
+        failureReason = `No selectable suggestion matched "${value}" in ${rule.boardFieldLabel}.`;
+      }
+    } else if (rule.type === 'richtext' && target instanceof HTMLEl) {
+      filled = fillRichTextField(doc, target, value);
+      if (!filled) {
+        failureReason = `Rich-text editor target ${rule.selector} is not editable.`;
+      }
+    }
+
+    if (filled && target instanceof HTMLEl) {
+      target.setAttribute('data-ats-filled', 'true');
+      target.removeAttribute('data-ats-unfilled');
+    } else if (target instanceof HTMLEl) {
+      target.setAttribute('data-ats-unfilled', 'true');
+    }
+
+    return filled ? { ok: true } : { ok: false, reason: failureReason };
+  } catch (err) {
+    return {
+      ok: false,
+      reason: err instanceof Error ? err.message : `Failed to process ${rule.boardFieldLabel}.`,
+    };
+  }
 }
 
 export async function fillFormWithAdapter(

@@ -18,11 +18,10 @@ export default defineConfig({
       'https://*.run.app/*',
       'https://www.linkedin.com/*',
       'https://*.naukri.com/*',
-      'https://employers.indeed.com/*',
-      'https://*.indeed.com/*',
       'https://unstop.com/*',
       'https://internshala.com/*',
-      'https://*.hiremee.co.in/*',
+      'https://wellfound.com/*',
+      'https://*.wellfound.com/*',
     ],
     externally_connectable: {
       matches: [

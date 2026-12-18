@@ -17,7 +17,7 @@ PostingStatus = Literal[
     "published",
     "failed",
 ]
-FieldType = Literal["text", "textarea", "select", "typeahead", "richtext"]
+FieldType = Literal["text", "textarea", "select", "typeahead", "richtext", "choice"]
 FieldTransform = Literal[
     "join_comma",
     "join_bullets",
@@ -154,6 +154,7 @@ class FieldMappingRule(CamelModel):
     selector: str
     type: FieldType
     required: bool
+    default_value: Optional[str] = None
     transform: Optional[FieldTransform] = None
     option_map: Optional[Dict[str, str]] = None
     typeahead_option_selector: Optional[str] = None

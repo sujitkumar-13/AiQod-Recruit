@@ -90,12 +90,11 @@ def read_resume_from_disk(resume_dir: Path, meta: CandidateResumeMeta) -> Option
 
 def build_default_board_sessions(tenant_id: str = "tenant-default") -> Dict[str, BoardSessionStatus]:
     board_ids = [
-        "naukri",
-        "indeed",
-        "internshala",
-        "unstop",
-        "hiremee",
         "linkedin",
+        "naukri",
+        "unstop",
+        "internshala",
+        "wellfound",
     ]
     return {
         board_id: BoardSessionStatus(

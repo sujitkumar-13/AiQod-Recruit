@@ -211,5 +211,70 @@ describe('Form Filler Engine, Login Detection & Publish Guardrails', () => {
     expect(document.getElementById('post-job-btn')?.getAttribute('data-ats-ready-to-post')).toBe('true');
     expect(submitSpy).not.toHaveBeenCalled();
   });
+
+  it('skips missing label: selectors without throwing and clicks pill-button choices like Indeed Step 2', async () => {
+    document.body.innerHTML = `
+      <form id="indeed-step-2">
+        <h1>Add hiring details</h1>
+        <div class="field-block">
+          <div>Job type *</div>
+          <div>
+            <button id="pill-ft" type="button">+ Full-time</button>
+            <button id="pill-pt" type="button">+ Part-time</button>
+            <button id="pill-contract" type="button">+ Contractual / Temporary</button>
+          </div>
+        </div>
+        <div class="field-block">
+          <label for="indeed-hires">Number of people to hire in the next 30 days *</label>
+          <input id="indeed-hires" type="number" value="0" />
+        </div>
+        <button id="continue-btn" type="button">Continue</button>
+      </form>
+    `;
+
+    const fullTimeClick = vi.fn();
+    document.getElementById('pill-ft')!.addEventListener('click', fullTimeClick);
+
+    const indeedStepAdapter = {
+      ...adapter,
+      fieldMappings: [
+        {
+          boardFieldId: 'jobTitle',
+          boardFieldLabel: 'Job title',
+          atsField: 'title',
+          selector: 'label:Job title',
+          type: 'text' as const,
+          required: true,
+        },
+        {
+          boardFieldId: 'indeedJobType',
+          boardFieldLabel: 'Job type',
+          atsField: 'employmentType',
+          selector: 'label:Job type',
+          type: 'choice' as const,
+          required: false,
+        },
+        {
+          boardFieldId: 'indeedHiresCount',
+          boardFieldLabel: 'Number of people to hire in the next 30 days',
+          atsField: 'boardDetails.hiresCount',
+          selector: 'label:Number of people to hire',
+          type: 'text' as const,
+          required: false,
+        },
+      ],
+    };
+
+    const result = await fillFormWithAdapter(document, indeedStepAdapter, {
+      jobTitle: 'Backend Engineer',
+      indeedJobType: 'Full-time',
+      indeedHiresCount: '1',
+    });
+
+    expect(result.filledFields).toEqual(['indeedJobType', 'indeedHiresCount']);
+    expect(result.unfilledFields.map((u) => u.boardFieldId)).toEqual(['jobTitle']);
+    expect(fullTimeClick).toHaveBeenCalledTimes(1);
+    expect((document.getElementById('indeed-hires') as HTMLInputElement).value).toBe('1');
+  });
 });
 

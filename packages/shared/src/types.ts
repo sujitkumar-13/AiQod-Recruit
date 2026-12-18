@@ -13,7 +13,7 @@ export type PostingStatus =
   | 'published'
   | 'failed';
 
-export type FieldType = 'text' | 'textarea' | 'select' | 'typeahead' | 'richtext';
+export type FieldType = 'text' | 'textarea' | 'select' | 'typeahead' | 'richtext' | 'choice';
 
 export interface SalaryRange {
   min: number;
@@ -88,6 +88,7 @@ export interface FieldMappingRule {
   selector: string;
   type: FieldType;
   required: boolean;
+  defaultValue?: string;
   transform?: FieldTransform;
   optionMap?: Record<string, string>;
   typeaheadOptionSelector?: string;

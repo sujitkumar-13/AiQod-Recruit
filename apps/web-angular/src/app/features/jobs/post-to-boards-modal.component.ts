@@ -105,39 +105,54 @@ import type { ExtensionConnectionMode } from '../../core/services/extension-brid
               </div>
 
               @for (adapter of enabledAdapters(); track adapter.boardId) {
-                <label
+                <div
+                  (click)="toggleBoard(adapter.boardId)"
                   [class]="
                     isBoardSelected(adapter.boardId)
-                      ? 'block cursor-pointer rounded-xl border-2 border-indigo-600 bg-indigo-50/30 p-3.5'
-                      : 'block cursor-pointer rounded-xl border border-slate-200 bg-white p-3.5 hover:border-slate-300'
+                      ? 'block cursor-pointer rounded-xl border-2 border-[#2563EB] bg-blue-50/30 p-3.5 transition-colors'
+                      : 'block cursor-pointer rounded-xl border border-slate-200 bg-white p-3.5 hover:border-slate-300 transition-colors'
                   "
                 >
                   <div class="flex items-start justify-between gap-3">
-                    <div class="flex items-start gap-2.5">
-                      <input
-                        type="checkbox"
-                        class="mt-0.5 h-4 w-4 accent-indigo-600"
-                        [checked]="isBoardSelected(adapter.boardId)"
-                        (change)="toggleBoard(adapter.boardId)"
-                      />
-                      <div>
-                        <div class="flex items-center gap-2">
-                          <span class="text-sm font-bold text-slate-900">{{ adapter.displayName }}</span>
-                          <span class="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-600">
-                            v{{ adapter.version }}
+                    <div class="min-w-0">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <span class="text-sm font-bold text-slate-900">{{ adapter.displayName }}</span>
+                        <span class="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-600">
+                          v{{ adapter.version }}
+                        </span>
+                        @if (isBoardSignedIn(adapter.boardId)) {
+                          <span class="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                            Signed in
                           </span>
-                        </div>
-                        <p class="mt-0.5 text-xs text-slate-500">{{ adapter.description }}</p>
+                        } @else {
+                          <span class="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700">
+                            Login prompt
+                          </span>
+                        }
                       </div>
+                      <p class="mt-1 text-xs text-slate-500">{{ adapter.description }}</p>
                     </div>
 
-                    <div class="text-right text-[11px] shrink-0">
-                      @if (isBoardSignedIn(adapter.boardId)) {
-                        <span class="font-semibold text-emerald-700">Signed in</span>
-                      } @else {
-                        <span class="font-semibold text-amber-700">Login prompt</span>
-                      }
-                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      [attr.aria-checked]="isBoardSelected(adapter.boardId)"
+                      [attr.aria-label]="'Toggle ' + adapter.displayName"
+                      (click)="$event.stopPropagation(); toggleBoard(adapter.boardId)"
+                      [class]="
+                        isBoardSelected(adapter.boardId)
+                          ? 'relative mt-0.5 inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full bg-[#2563EB] transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30'
+                          : 'relative mt-0.5 inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full bg-slate-200 transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-slate-300'
+                      "
+                    >
+                      <span
+                        [class]="
+                          isBoardSelected(adapter.boardId)
+                            ? 'inline-block h-5 w-5 translate-x-5 rounded-full bg-white shadow-xs transition-transform duration-150'
+                            : 'inline-block h-5 w-5 translate-x-0.5 rounded-full bg-white shadow-xs transition-transform duration-150'
+                        "
+                      ></span>
+                    </button>
                   </div>
 
                   @if (payloads()[adapter.boardId]; as preview) {
@@ -153,7 +168,7 @@ import type { ExtensionConnectionMode } from '../../core/services/extension-brid
                         </ul>
                         <button
                           type="button"
-                          (click)="fixMissingFields.emit(); closeModal.emit()"
+                          (click)="$event.stopPropagation(); fixMissingFields.emit(); closeModal.emit()"
                           class="mt-1.5 font-semibold underline"
                         >
                           Fix Job Fields →
@@ -169,7 +184,7 @@ import type { ExtensionConnectionMode } from '../../core/services/extension-brid
                       </div>
                     }
                   }
-                </label>
+                </div>
               }
             </div>
 
@@ -249,7 +264,7 @@ export class PostToBoardsModalComponent implements OnChanges {
     allowDuplicate: boolean;
   }>();
 
-  readonly selectedBoardIds = signal<string[]>(['naukri']);
+  readonly selectedBoardIds = signal<string[]>(['linkedin']);
   readonly payloads = signal<Record<string, BoardPayloadResponse>>({});
   readonly launchError = signal<string | null>(null);
   readonly launching = signal(false);
